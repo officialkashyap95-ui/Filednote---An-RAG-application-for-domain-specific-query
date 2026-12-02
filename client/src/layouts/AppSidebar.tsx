@@ -20,13 +20,14 @@ import {
   Stethoscope,
   X,
 } from "lucide-react";
+
 import type { AuthUser } from "../lib/api";
-import { notebookNames } from "../features/notebooks/data";
 import type { DialogKind } from "../features/workspace/WorkspaceDialogs";
 
 type Props = {
   activeDomain: string;
   activeNotebook: string;
+  notebooks: string[];
   onDomainChange: (domain: string) => void;
   onNotebookChange: (notebook: string) => void;
   open: boolean;
@@ -45,8 +46,6 @@ const domains = [
   { name: "Medical", icon: Stethoscope, available: false },
 ];
 
-const notebooks = notebookNames;
-
 function getInitials(name: string) {
   return name
     .trim()
@@ -61,6 +60,7 @@ function getInitials(name: string) {
 export function AppSidebar({
   activeDomain,
   activeNotebook,
+  notebooks,
   onDomainChange,
   onNotebookChange,
   open,
@@ -108,9 +108,12 @@ export function AppSidebar({
   async function handleLogoutClick() {
     if (signingOut) return;
 
-    // Close the menu and invoke the logout handler supplied by App.tsx.
     setWorkspaceMenuOpen(false);
     await onLogout();
+  }
+
+  function handleCreateNotebook() {
+    onNotice("Notebook creation isn't connected yet.");
   }
 
   return (
@@ -136,7 +139,7 @@ export function AppSidebar({
         <button
           className="new-notebook-button"
           type="button"
-          onClick={() => onNotebookChange("Untitled notebook")}
+          onClick={handleCreateNotebook}
         >
           <Plus size={16} />
           <span>New notebook</span>
@@ -166,11 +169,12 @@ export function AppSidebar({
         <section className="sidebar-section">
           <div className="section-label">
             <span>Domains</span>
+
             <button
               type="button"
               aria-label={domainsOpen ? "Collapse domains" : "Expand domains"}
               aria-expanded={domainsOpen}
-              onClick={() => setDomainsOpen((open) => !open)}
+              onClick={() => setDomainsOpen((current) => !current)}
             >
               <ChevronDown
                 size={14}
@@ -179,59 +183,66 @@ export function AppSidebar({
             </button>
           </div>
 
-          {domainsOpen && domains.map(({ name, icon: Icon, available }) => (
-            <button
-              key={name}
-              type="button"
-              className={`domain-item ${
-                activeDomain === name ? "is-active" : ""
-              }`}
-              onClick={() => {
-                if (available) onDomainChange(name);
-              }}
-              title={available ? name : "Coming soon"}
-              disabled={!available}
-            >
-              <Icon size={17} />
-              <span>{name}</span>
-              {!available && <span className="soon-label">Soon</span>}
-            </button>
-          ))}
+          {domainsOpen &&
+            domains.map(({ name, icon: Icon, available }) => (
+              <button
+                key={name}
+                type="button"
+                className={`domain-item ${
+                  activeDomain === name ? "is-active" : ""
+                }`}
+                onClick={() => {
+                  if (available) onDomainChange(name);
+                }}
+                title={available ? name : "Coming soon"}
+                disabled={!available}
+              >
+                <Icon size={17} />
+                <span>{name}</span>
+                {!available && <span className="soon-label">Soon</span>}
+              </button>
+            ))}
         </section>
 
         <section className="sidebar-section notebooks-section">
           <div className="section-label">
             <span>Recent notebooks</span>
+
             <button
               type="button"
               aria-label="Create notebook"
-              onClick={() => onNotebookChange("Untitled notebook")}
+              onClick={handleCreateNotebook}
             >
               <Plus size={14} />
             </button>
           </div>
 
-          {notebooks.map((notebook, index) => (
-            <button
-              key={notebook}
-              type="button"
-              className={`notebook-item ${
-                activeNotebook === notebook ? "is-active" : ""
-              }`}
-              onClick={() => onNotebookChange(notebook)}
-            >
-              <span
-                className={`notebook-dot ${
-                  index === 0
-                    ? "dot-blue"
-                    : index === 1
-                      ? "dot-amber"
-                      : "dot-rose"
+          {notebooks.length > 0 ? (
+            notebooks.map((notebook, index) => (
+              <button
+                key={notebook}
+                type="button"
+                className={`notebook-item ${
+                  activeNotebook === notebook ? "is-active" : ""
                 }`}
-              />
-              <span>{notebook}</span>
-            </button>
-          ))}
+                onClick={() => onNotebookChange(notebook)}
+              >
+                <span
+                  className={`notebook-dot ${
+                    index % 3 === 0
+                      ? "dot-blue"
+                      : index % 3 === 1
+                        ? "dot-amber"
+                        : "dot-rose"
+                  }`}
+                />
+
+                <span>{notebook}</span>
+              </button>
+            ))
+          ) : (
+            <p className="sidebar-empty-state">No notebooks yet</p>
+          )}
         </section>
       </div>
 

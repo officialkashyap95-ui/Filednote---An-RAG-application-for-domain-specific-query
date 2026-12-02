@@ -14,9 +14,7 @@ import {
   ArrowUpRight,
   GripVertical,
 } from "lucide-react";
-
 import "./WorkspacePage.css";
-
 import { AppSidebar } from "../layouts/AppSidebar";
 import { NotebookHeader } from "../features/notebooks/components/NotebookHeader";
 import { ChatMessageList } from "../features/chat/components/ChatMessageList";
@@ -32,43 +30,109 @@ import {
   type DialogKind,
 } from "../features/workspace/WorkspaceDialogs";
 import { AddSourceMenu } from "../features/sources/components/AddSourceMenu";
-import { notebookNames } from "../features/notebooks/data";
-import type { AuthUser } from "../lib/api";
-
+import { api, uploadFile, type AuthUser } from "../lib/api";
 import type { ChatMessage, Citation, SourceDocument } from "../types";
 
-const initialSources: SourceDocument[] = [
-  {
-    id: "s1",
-    name: "Introduction to Data Communication.pdf",
-    type: "PDF",
-    pages: 18,
-    added: "Added today",
-    color: "blue",
-    excerpt:
-      "Data communication is the exchange of data between two devices through some form of transmission medium.",
-  },
-  {
-    id: "s2",
-    name: "Computer Networks — Unit 1.docx",
-    type: "DOCX",
-    pages: 12,
-    added: "Added today",
-    color: "amber",
-    excerpt:
-      "A protocol defines the rules that both the sender and receiver must follow to communicate.",
-  },
-  {
-    id: "s3",
-    name: "Lecture 02 — Network Models.pdf",
-    type: "PDF",
-    pages: 24,
-    added: "Added yesterday",
-    color: "rose",
-    excerpt:
-      "The OSI reference model divides network communication into seven layers.",
-  },
-];
+type WorkspacePageProps = {
+  user: AuthUser;
+  onLogout: () => void | Promise<void>;
+  signingOut: boolean;
+};
+
+type NotebookRecord = {
+  _id: string;
+  title: string;
+  domain: string;
+};
+
+type BackendSource = {
+  id: string;
+  notebookId: string;
+  originalFilename: string;
+  mimeType: string;
+  fileSize: number;
+  checksumSha256: string;
+  processingStatus: string;
+  extractionStatus: string;
+  createdAt: string;
+};
+
+type NotebookSourcesResponse = {
+  sources: BackendSource[];
+  count: number;
+};
+
+type UploadSourceResponse = {
+  message: string;
+  source: BackendSource;
+  ingestionJob: {
+    id: string;
+    status: string;
+    progress: number;
+  };
+};
+
+type ResizeTarget = "sidebar" | "sources";
+
+type DragState = {
+  target: ResizeTarget;
+  startX: number;
+  startWidth: number;
+};
+
+// Convert backend source records into the format used by SourcePanel.
+function mapBackendSources(
+  backendSources: BackendSource[],
+): SourceDocument[] {
+  const colors: SourceDocument["color"][] = [
+    "blue",
+    "amber",
+    "rose",
+  ];
+
+  return backendSources.map((source, index) => {
+    const extension = source.originalFilename
+      .split(".")
+      .pop()
+      ?.toLowerCase();
+
+    const type: SourceDocument["type"] =
+      extension === "pdf"
+        ? "PDF"
+        : extension === "docx"
+          ? "DOCX"
+          : "TXT";
+
+    const createdDate = new Date(source.createdAt);
+    const today = new Date();
+    const yesterday = new Date();
+
+    yesterday.setDate(today.getDate() - 1);
+
+    let added = `Added ${createdDate.toLocaleDateString()}`;
+
+    if (createdDate.toDateString() === today.toDateString()) {
+      added = "Added today";
+    } else if (
+      createdDate.toDateString() === yesterday.toDateString()
+    ) {
+      added = "Added yesterday";
+    }
+
+    return {
+      id: source.id,
+      name: source.originalFilename,
+      type,
+      pages: 0,
+      added,
+      color: colors[index % colors.length],
+      excerpt:
+        source.processingStatus === "uploaded"
+          ? "Uploaded successfully. Document processing is pending."
+          : `Processing status: ${source.processingStatus}`,
+    };
+  });
+}
 
 const initialMessages: ChatMessage[] = [
   {
@@ -110,8 +174,7 @@ const initialMessages: ChatMessage[] = [
       },
       {
         title: "Protocol",
-        detail:
-          "The rules that govern how devices exchange data.",
+        detail: "The rules that govern how devices exchange data.",
       },
     ],
     ending:
@@ -136,30 +199,22 @@ const initialMessages: ChatMessage[] = [
   },
 ];
 
-type WorkspacePageProps = {
-  user: AuthUser;
-  onLogout: () => void | Promise<void>;
-  signingOut: boolean;
-};
-
-type ResizeTarget = "sidebar" | "sources";
-
-type DragState = {
-  target: ResizeTarget;
-  startX: number;
-  startWidth: number;
-};
-
 export default function WorkspacePage({
   user,
   onLogout,
   signingOut,
 }: WorkspacePageProps) {
   const [activeDomain, setActiveDomain] = useState("Education");
-  const [activeNotebook, setActiveNotebook] =
-    useState("Computer Networks");
 
-  const [sources, setSources] = useState(initialSources);
+  // Real notebooks fetched from the backend.
+  const [notebooks, setNotebooks] = useState<NotebookRecord[]>([]);
+  const [activeNotebookId, setActiveNotebookId] = useState("");
+  const [activeNotebook, setActiveNotebook] = useState("");
+
+  // Sources now come from the backend instead of hardcoded sample files.
+  const [sources, setSources] = useState<SourceDocument[]>([]);
+  const [sourcesReloadKey, setSourcesReloadKey] = useState(0);
+
   const [messages, setMessages] = useState(initialMessages);
   const [draft, setDraft] = useState("");
 
@@ -169,6 +224,7 @@ export default function WorkspacePage({
   const [sourcePanelOpen, setSourcePanelOpen] = useState(
     () => !window.matchMedia("(max-width: 850px)").matches
   );
+
   useEffect(() => {
     const mediaQuery = window.matchMedia("(max-width: 850px)");
 
@@ -182,11 +238,13 @@ export default function WorkspacePage({
       mediaQuery.removeEventListener("change", handleScreenChange);
     };
   }, []);
+
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sourceSearch, setSourceSearch] = useState("");
-  const [activeSourceId, setActiveSourceId] = useState("s1");
+  const [activeSourceId, setActiveSourceId] = useState("");
   const [toast, setToast] = useState("");
   const [dialog, setDialog] = useState<DialogKind | null>(null);
+
   const [settings, setSettings] = useState<AnswerSettings>({
     showCitations: true,
     enterToSend: true,
@@ -212,6 +270,117 @@ export default function WorkspacePage({
       ),
     [sources, sourceSearch],
   );
+
+  function showToast(message: string) {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+
+    setToast(message);
+
+    toastTimerRef.current = setTimeout(() => {
+      setToast("");
+      toastTimerRef.current = null;
+    }, 2800);
+  }
+
+  // Load the authenticated user's real notebooks.
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadNotebooks() {
+      try {
+        const response = await api<{
+          notebooks: NotebookRecord[];
+          count: number;
+        }>("/api/notebooks");
+
+        if (cancelled) return;
+
+        setNotebooks(response.notebooks);
+
+        if (response.notebooks.length > 0) {
+          const firstNotebook = response.notebooks[0];
+
+          setActiveNotebook(firstNotebook.title);
+          setActiveNotebookId(firstNotebook._id);
+
+          setActiveDomain(
+            firstNotebook.domain.charAt(0).toUpperCase() +
+              firstNotebook.domain.slice(1),
+          );
+        } else {
+          setActiveNotebook("");
+          setActiveNotebookId("");
+          setSources([]);
+          setActiveSourceId("");
+        }
+      } catch (error) {
+        if (cancelled) return;
+
+        console.error("Failed to load notebooks:", error);
+        showToast("Couldn't load your notebooks. Please refresh.");
+      }
+    }
+
+    void loadNotebooks();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Load saved sources whenever the active notebook changes.
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadNotebookSources() {
+      if (!activeNotebookId) {
+        setSources([]);
+        setActiveSourceId("");
+        setSelectedCitation(null);
+        return;
+      }
+
+      // Clear the previous notebook's sources while loading.
+      setSources([]);
+      setActiveSourceId("");
+      setSelectedCitation(null);
+
+      try {
+        const response = await api<NotebookSourcesResponse>(
+          `/api/notebooks/${activeNotebookId}/sources`,
+        );
+
+        if (cancelled) return;
+
+        const loadedSources = mapBackendSources(response.sources);
+
+        setSources(loadedSources);
+
+        setActiveSourceId((currentId) => {
+          const currentStillExists = loadedSources.some(
+            (source) => source.id === currentId,
+          );
+
+          return currentStillExists
+            ? currentId
+            : loadedSources[0]?.id ?? "";
+        });
+      } catch (error) {
+        if (cancelled) return;
+
+        console.error("Failed to load notebook sources:", error);
+        showToast("Couldn't load sources. Please try again.");
+      }
+    }
+
+    void loadNotebookSources();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeNotebookId, sourcesReloadKey]);
 
   useEffect(() => {
     function handlePointerMove(event: PointerEvent) {
@@ -284,7 +453,10 @@ export default function WorkspacePage({
   // Cmd/Ctrl + K opens search.
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        event.key.toLowerCase() === "k"
+      ) {
         event.preventDefault();
         setDialog("search");
       }
@@ -312,19 +484,6 @@ export default function WorkspacePage({
     };
 
     setIsResizing(true);
-  }
-
-  function showToast(message: string) {
-    if (toastTimerRef.current) {
-      clearTimeout(toastTimerRef.current);
-    }
-
-    setToast(message);
-
-    toastTimerRef.current = setTimeout(() => {
-      setToast("");
-      toastTimerRef.current = null;
-    }, 2800);
   }
 
   function sendMessage() {
@@ -380,59 +539,85 @@ export default function WorkspacePage({
   }
 
   function revealSources(added: SourceDocument[]) {
+    if (added.length === 0) return;
+
     setSources((current) => [...current, ...added]);
     setActiveSourceId(added[added.length - 1].id);
     setSelectedCitation(null);
     setSourcePanelOpen(true);
   }
 
+  // Upload actual files to the authenticated backend.
   async function addFiles(files: File[]) {
-    const colors: SourceDocument["color"][] = ["blue", "amber", "rose"];
-    const added: SourceDocument[] = [];
+    if (!activeNotebookId) {
+      showToast("Select a notebook before adding sources.");
+      return;
+    }
+
+    const notebookId = activeNotebookId;
+
+    let uploadedCount = 0;
+    let failed = 0;
     let skipped = 0;
+    let firstError = "";
 
-    for (const file of files) {
+    const supportedFiles = files.filter((file) => {
       const extension = file.name.split(".").pop()?.toLowerCase();
-      const type =
-        extension === "pdf"
-          ? "PDF"
-          : extension === "docx"
-            ? "DOCX"
-            : extension === "txt"
-              ? "TXT"
-              : null;
+      const supported = ["pdf", "docx", "txt"].includes(extension ?? "");
 
-      if (!type) {
-        skipped += 1;
-        continue;
-      }
+      if (!supported) skipped += 1;
+      return supported;
+    });
 
-      const excerpt =
-        type === "TXT"
-          ? (await file.text()).trim().slice(0, 280) || "This file is empty."
-          : "Uploaded in this session. Reading PDF and DOCX content is not connected yet.";
-
-      added.push({
-        id: crypto.randomUUID(),
-        name: file.name,
-        type,
-        pages: 0,
-        added: "Just now",
-        color: colors[(sources.length + added.length) % colors.length],
-        excerpt,
-      });
-    }
-
-    if (added.length) revealSources(added);
-
-    if (!added.length) {
+    if (supportedFiles.length === 0) {
       showToast("Only PDF, DOCX and TXT files can be added.");
-    } else {
-      showToast(
-        `${added.length} ${added.length === 1 ? "source" : "sources"} added${skipped ? `, ${skipped} skipped (unsupported type)` : ""
-        }. Processing isn't connected yet.`,
-      );
+      return;
     }
+
+    for (const file of supportedFiles) {
+      try {
+        const response = await uploadFile<UploadSourceResponse>(
+          `/api/notebooks/${notebookId}/sources`,
+          file,
+        );
+
+        uploadedCount += 1;
+
+        console.log("Source uploaded:", response.source.id);
+      } catch (error) {
+        failed += 1;
+
+        if (!firstError && error instanceof Error) {
+          firstError = error.message;
+        }
+
+        console.error(`Failed to upload ${file.name}:`, error);
+      }
+    }
+
+    // Reload actual source records from the backend after uploading.
+    if (uploadedCount > 0) {
+      if (activeNotebookId === notebookId) {
+        setSourcesReloadKey((current) => current + 1);
+        setSourcePanelOpen(true);
+      }
+    }
+
+    if (failed > 0) {
+      showToast(
+        `${uploadedCount} uploaded, ${failed} failed.` +
+          (firstError ? ` ${firstError}` : ""),
+      );
+      return;
+    }
+
+    showToast(
+      `${uploadedCount} ${
+        uploadedCount === 1 ? "source" : "sources"
+      } uploaded successfully.` +
+        (skipped ? ` ${skipped} unsupported files skipped.` : "") +
+        " Processing is queued.",
+    );
   }
 
   function addPastedText(title: string, text: string) {
@@ -447,6 +632,7 @@ export default function WorkspacePage({
         excerpt: text.slice(0, 280),
       },
     ]);
+
     setDialog(null);
     showToast("Text added as a source.");
   }
@@ -457,8 +643,23 @@ export default function WorkspacePage({
     setSourcePanelOpen(true);
   }
 
+  // Switch using the real notebook record, not just its display name.
   function openNotebook(name: string) {
-    setActiveNotebook(name);
+    const notebook = notebooks.find((item) => item.title === name);
+
+    if (!notebook) {
+      showToast("This notebook could not be found.");
+      return;
+    }
+
+    setActiveNotebook(notebook.title);
+    setActiveNotebookId(notebook._id);
+
+    setActiveDomain(
+      notebook.domain.charAt(0).toUpperCase() +
+        notebook.domain.slice(1),
+    );
+
     setDialog(null);
     setMobileNavOpen(false);
   }
@@ -498,6 +699,7 @@ export default function WorkspacePage({
   function exportConversation() {
     const lines = messages.map((message) => {
       const who = message.role === "assistant" ? "Fieldnotes" : "You";
+
       const body = [
         message.content,
         ...(message.bullets ?? []).map(
@@ -512,15 +714,20 @@ export default function WorkspacePage({
       return `${who} (${message.time})\n${body}`;
     });
 
-    const blob = new Blob([`${activeNotebook}\n\n${lines.join("\n\n")}\n`], {
-      type: "text/plain",
-    });
+    const blob = new Blob(
+      [`${activeNotebook}\n\n${lines.join("\n\n")}\n`],
+      {
+        type: "text/plain",
+      },
+    );
+
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
 
     link.href = url;
     link.download = `${activeNotebook.toLowerCase().replace(/\s+/g, "-")}.txt`;
     link.click();
+
     URL.revokeObjectURL(url);
 
     showToast("Conversation exported.");
@@ -551,8 +758,9 @@ export default function WorkspacePage({
       <AppSidebar
         activeDomain={activeDomain}
         activeNotebook={activeNotebook}
+        notebooks={notebooks.map((notebook) => notebook.title)}
         onDomainChange={setActiveDomain}
-        onNotebookChange={setActiveNotebook}
+        onNotebookChange={openNotebook}
         open={mobileNavOpen}
         onClose={() => setMobileNavOpen(false)}
         user={user}
@@ -615,7 +823,7 @@ export default function WorkspacePage({
             setSourcePanelOpen((open) => !open)
           }
           sourcePanelOpen={sourcePanelOpen}
-          notebooks={notebookNames}
+          notebooks={notebooks.map((notebook) => notebook.title)}
           onSelectNotebook={openNotebook}
           onShare={() => void shareNotebook()}
           onExport={exportConversation}
@@ -623,8 +831,9 @@ export default function WorkspacePage({
         />
 
         <div
-          className={`workspace ${sourcePanelOpen ? "" : "workspace--wide"
-            }`}
+          className={`workspace ${
+            sourcePanelOpen ? "" : "workspace--wide"
+          }`}
           style={
             {
               "--source-panel-width": `${sourcePanelWidth}px`,
@@ -749,7 +958,6 @@ export default function WorkspacePage({
                     placeholder="Find a source"
                     aria-label="Find a source"
                   />
-
                 </label>
 
                 <AddSourceMenu
@@ -829,7 +1037,7 @@ export default function WorkspacePage({
       {dialog === "search" || dialog === "notebooks" ? (
         <SearchDialog
           mode={dialog}
-          notebooks={notebookNames}
+          notebooks={notebooks.map((notebook) => notebook.title)}
           sources={sources}
           activeNotebook={activeNotebook}
           onOpenNotebook={openNotebook}
@@ -851,10 +1059,15 @@ export default function WorkspacePage({
       )}
 
       {dialog === "paste" && (
-        <PasteDialog onAdd={addPastedText} onClose={() => setDialog(null)} />
+        <PasteDialog
+          onAdd={addPastedText}
+          onClose={() => setDialog(null)}
+        />
       )}
 
-      {dialog === "help" && <HelpDialog onClose={() => setDialog(null)} />}
+      {dialog === "help" && (
+        <HelpDialog onClose={() => setDialog(null)} />
+      )}
 
       {toast && (
         <div className="toast" role="status">

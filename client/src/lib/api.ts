@@ -33,6 +33,7 @@ export class ApiError extends Error {
     this.name = "ApiError";
     this.status = status;
     this.requiresEmailVerification = requiresEmailVerification;
+    this.email = email;
     this.requiresLoginVerification = requiresLoginVerification;
   }
 }
@@ -76,3 +77,36 @@ export type AuthUser = {
   name: string;
   email: string;
 };
+
+
+export async function uploadFile<T>(
+  path: string,
+  file: File,
+): Promise<T> {
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const response = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    credentials: "include",
+    body: formData,
+  });
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  const data = (await response.json().catch(() => ({}))) as ApiErrorResponse;
+
+  if (!response.ok) {
+    throw new ApiError(
+      data.error || data.message || "File upload failed. Please try again.",
+      response.status,
+      data.requiresEmailVerification === true,
+      data.email,
+      data.requiresLoginVerification === true,
+    );
+  }
+
+  return data as T;
+}

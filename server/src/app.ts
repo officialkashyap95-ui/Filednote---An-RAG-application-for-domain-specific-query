@@ -2,8 +2,12 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+
 import { sessionMiddleware } from "./config/session.js";
+
 import authRoutes from "./modules/auth/auth.routes.js";
+import notebookRoutes from "./modules/notebooks/notebook.routes.js";
+import sourceRoutes from "./modules/sources/source.routes.js";
 
 const app = express();
 
@@ -29,7 +33,9 @@ app.use((req, res, next) => {
   const unsafeMethod = !["GET", "HEAD", "OPTIONS"].includes(req.method);
 
   if (unsafeMethod && req.get("origin") !== clientOrigin) {
-    res.status(403).json({ error: "Request origin not allowed." });
+    res.status(403).json({
+      error: "Request origin not allowed.",
+    });
     return;
   }
 
@@ -43,5 +49,12 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.use("/api/auth", authRoutes);
+
+app.use(
+  "/api/notebooks/:notebookId/sources",
+  sourceRoutes,
+);
+
+app.use("/api/notebooks", notebookRoutes);
 
 export default app;
