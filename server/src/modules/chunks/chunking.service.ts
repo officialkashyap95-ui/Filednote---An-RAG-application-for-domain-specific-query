@@ -44,6 +44,18 @@ interface PageRange {
 const DEFAULT_MAX_TOKENS = 700;
 const DEFAULT_OVERLAP_TOKENS = 100;
 
+/**
+ * Units are re-joined with whitespace ("\n\n" is one cl100k token), so each
+ * unit boundary costs roughly one token that per-unit counting does not see.
+ */
+const SEPARATOR_TOKENS = 1;
+
+/**
+ * A partial overlap smaller than this is just noise (a few stray words), so
+ * it is not worth carrying into the next chunk.
+ */
+const MIN_PARTIAL_OVERLAP_TOKENS = 16;
+
 function countTokens(text: string): number {
     return encoding.encode(text).length;
 }
@@ -172,8 +184,21 @@ function buildStructuredUnits(text: string): TextUnit[] {
 }
 
 /**
+ * A sentence boundary is whitespace that follows terminal punctuation
+ * (optionally followed by closing quotes/brackets) and precedes anything that
+ * is not a lowercase letter. Requiring a non-lowercase next character avoids
+ * splitting after abbreviations such as "e.g. the" and also works for
+ * caseless scripts (for example Devanagari, which ends sentences with "।").
+ */
+const SENTENCE_BOUNDARY =
+    /(?<=[.!?।。！？…][)"'”’\]]*)\s+(?=[^\s\p{Ll}])/gu;
+
+/**
  * Splits text at sentence boundaries.
- * Character offsets always refer to the original text.
+ *
+ * Every returned offset refers to the ORIGINAL document: each sentence's
+ * start is derived from the real index of the boundary match, so the
+ * whitespace consumed by a boundary is always accounted for.
  */
 function splitIntoSentences(
     text: string,
@@ -181,38 +206,33 @@ function splitIntoSentences(
 ): TextUnit[] {
     const sentences: TextUnit[] = [];
 
-    const regex = /\S[\s\S]*?(?:(?<=[.!?])\s+(?=[A-Z0-9"'“‘(\[] )|$)/gu;
-
-    // Use a simpler boundary matcher as a fallback for
-    // text that does not match the sentence pattern.
-    const pieces = text.split(/(?<=[.!?])\s+/u);
-
-    let cursor = 0;
-
-    for (const piece of pieces) {
-        const leadingWhitespace = piece.length - piece.trimStart().length;
-        const trimmed = piece.trim();
+    function pushSpan(from: number, to: number): void {
+        const raw = text.slice(from, to);
+        const trimmed = raw.trim();
 
         if (!trimmed) {
-            cursor += piece.length;
-            continue;
+            return;
         }
 
-        const start = originalStart + cursor + leadingWhitespace;
-        const end = start + trimmed.length;
+        const leadingWhitespace = raw.length - raw.trimStart().length;
+        const start = originalStart + from + leadingWhitespace;
 
         sentences.push({
             start,
-            end,
+            end: start + trimmed.length,
             text: trimmed,
             section: null,
         });
-
-        cursor += piece.length;
     }
 
-    // The regex is intentionally not used to alter source text.
-    void regex;
+    let sentenceStart = 0;
+
+    for (const boundary of text.matchAll(SENTENCE_BOUNDARY)) {
+        pushSpan(sentenceStart, boundary.index!);
+        sentenceStart = boundary.index! + boundary[0].length;
+    }
+
+    pushSpan(sentenceStart, text.length);
 
     return sentences;
 }
@@ -387,6 +407,140 @@ function findPageRange(
     };
 }
 
+/**
+ * Returns the trailing part of a unit that fits in `budget` tokens.
+ *
+ * Prefers whole trailing sentences so the overlap starts cleanly. Only when
+ * `allowWordLevel` is set and even the last sentence is larger than the
+ * budget does it fall back to a word-aligned suffix.
+ */
+function carveTail(
+    unit: TextUnit,
+    budget: number,
+    minTokens: number,
+    allowWordLevel: boolean,
+): TextUnit | null {
+    if (budget < 1) {
+        return null;
+    }
+
+    // 1. Sentence-aligned tail.
+    const sentences = splitIntoSentences(unit.text, unit.start);
+
+    let tailStart = -1;
+    let tailTokens = 0;
+
+    for (let i = sentences.length - 1; i >= 0; i--) {
+        const sentenceTokens = countTokens(sentences[i].text);
+
+        if (tailTokens + sentenceTokens > budget) {
+            break;
+        }
+
+        tailTokens += sentenceTokens;
+        tailStart = sentences[i].start;
+    }
+
+    // Any whole-sentence tail is preferable to a ragged word-level cut,
+    // so the minimum size only applies to the word-level fallback below.
+    if (tailStart !== -1) {
+        const relativeStart = tailStart - unit.start;
+
+        return {
+            start: tailStart,
+            end: unit.end,
+            text: unit.text.slice(relativeStart),
+            section: unit.section,
+        };
+    }
+
+    // 2. Word-aligned tail for sentences larger than the budget. This is a
+    // last resort used only when no clean overlap exists, so that overlap is
+    // never lost entirely - it is not used to top up an existing overlap.
+    if (!allowWordLevel) {
+        return null;
+    }
+
+    const words = [...unit.text.matchAll(/\S+/g)];
+
+    let relativeStart = -1;
+
+    for (let i = words.length - 1; i >= 0; i--) {
+        const candidate = unit.text.slice(words[i].index!);
+
+        if (countTokens(candidate) > budget) {
+            break;
+        }
+
+        relativeStart = words[i].index!;
+    }
+
+    if (relativeStart === -1) {
+        return null;
+    }
+
+    const text = unit.text.slice(relativeStart);
+
+    if (countTokens(text) < minTokens) {
+        return null;
+    }
+
+    return {
+        start: unit.start + relativeStart,
+        end: unit.end,
+        text,
+        section: unit.section,
+    };
+}
+
+/**
+ * Selects the trailing context of the previous chunk to repeat at the start
+ * of the next one. Whole units are used while they fit; the unit that does
+ * not fit contributes a partial tail instead of being discarded, so the
+ * configured overlap is honoured even when paragraphs are larger than it.
+ *
+ * The result is always a contiguous suffix of `previousUnits`.
+ */
+function selectOverlap(
+    previousUnits: TextUnit[],
+    budget: number,
+): TextUnit[] {
+    if (budget < 1) {
+        return [];
+    }
+
+    const overlap: TextUnit[] = [];
+    let used = 0;
+
+    for (let i = previousUnits.length - 1; i >= 0; i--) {
+        const unit = previousUnits[i];
+        const unitTokens = countTokens(unit.text);
+
+        if (used + unitTokens <= budget) {
+            overlap.unshift(unit);
+            used += unitTokens;
+            continue;
+        }
+
+        const remaining = budget - used;
+
+        const tail = carveTail(
+            unit,
+            remaining,
+            Math.min(MIN_PARTIAL_OVERLAP_TOKENS, remaining),
+            overlap.length === 0,
+        );
+
+        if (tail) {
+            overlap.unshift(tail);
+        }
+
+        break;
+    }
+
+    return overlap;
+}
+
 function getChunkSection(units: TextUnit[]): string | null {
     for (let i = units.length - 1; i >= 0; i--) {
         if (units[i].section) {
@@ -434,6 +588,29 @@ export function chunkDocument(
     let currentUnits: TextUnit[] = [];
     let currentTokenCount = 0;
 
+    // Token offsets are metadata, so they are computed incrementally: char
+    // starts and char ends are each non-decreasing across chunks, which lets
+    // every character be tokenized once per cursor instead of re-tokenizing
+    // the whole document prefix for every chunk.
+    function createTokenCursor() {
+        let charPosition = 0;
+        let tokenCount = 0;
+
+        return (charIndex: number): number => {
+            if (charIndex > charPosition) {
+                tokenCount += countTokens(
+                    documentText.slice(charPosition, charIndex),
+                );
+                charPosition = charIndex;
+            }
+
+            return tokenCount;
+        };
+    }
+
+    const tokensBeforeStart = createTokenCursor();
+    const tokensBeforeEnd = createTokenCursor();
+
     function saveChunk() {
         if (currentUnits.length === 0) {
             return;
@@ -473,13 +650,8 @@ export function chunkDocument(
             pageRanges,
         );
 
-        const tokenStart = countTokens(
-            documentText.slice(0, charStart),
-        );
-
-        const tokenEnd = countTokens(
-            documentText.slice(0, charEnd),
-        );
+        const tokenStart = tokensBeforeStart(charStart);
+        const tokenEnd = tokensBeforeEnd(charEnd);
 
         chunks.push({
             chunkIndex: chunks.length,
@@ -507,43 +679,35 @@ export function chunkDocument(
 
         if (
             currentUnits.length > 0 &&
-            currentTokenCount + unitTokens > maxTokens
+            currentTokenCount + SEPARATOR_TOKENS + unitTokens > maxTokens
         ) {
-            const previousUnits = [...currentUnits];
+            const previousUnits = currentUnits;
 
             saveChunk();
 
-            // Select previous complete units for contextual overlap.
-            const overlapUnits: TextUnit[] = [];
-            let overlapCount = 0;
+            // Carry trailing context into the next chunk, shrinking the
+            // overlap only as far as needed for the next unit to fit.
+            const overlapBudget = Math.min(
+                overlapTokens,
+                maxTokens - unitTokens - SEPARATOR_TOKENS,
+            );
 
-            for (let i = previousUnits.length - 1; i >= 0; i--) {
-                const candidate = previousUnits[i];
-                const candidateTokens = countTokens(candidate.text);
-
-                if (overlapCount + candidateTokens > overlapTokens) {
-                    break;
-                }
-
-                overlapUnits.unshift(candidate);
-                overlapCount += candidateTokens;
-            }
-
-            // Reduce overlap if it would prevent the next unit from fitting.
-            while (
-                overlapUnits.length > 0 &&
-                overlapCount + unitTokens > maxTokens
-            ) {
-                const removed = overlapUnits.shift()!;
-                overlapCount -= countTokens(removed.text);
-            }
+            const overlapUnits = selectOverlap(
+                previousUnits,
+                overlapBudget,
+            );
 
             currentUnits = overlapUnits;
-            currentTokenCount = overlapCount;
+            currentTokenCount = overlapUnits.reduce(
+                (total, item) => total + countTokens(item.text),
+                0,
+            );
         }
 
         currentUnits.push(unit);
-        currentTokenCount += unitTokens;
+        currentTokenCount += unitTokens + (
+            currentUnits.length > 1 ? SEPARATOR_TOKENS : 0
+        );
     }
 
     saveChunk();

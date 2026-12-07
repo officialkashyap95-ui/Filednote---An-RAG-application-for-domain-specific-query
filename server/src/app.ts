@@ -7,8 +7,10 @@ import { sessionMiddleware } from "./config/session.js";
 
 import authRoutes from "./modules/auth/auth.routes.js";
 import notebookRoutes from "./modules/notebooks/notebook.routes.js";
-import sourceRoutes from "./modules/sources/source.routes.js";
-
+import sourceRoutes, {
+  sourceDeleteRouter,
+} from "./modules/sources/source.routes.js";
+import conversationRoutes from "./modules/conversations/conversation.routes.js";
 const app = express();
 
 const clientOrigin =
@@ -49,6 +51,10 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.use("/api/auth", authRoutes);
+
+// Delete a source by its ID.
+app.use("/api/sources", sourceDeleteRouter);
+app.use("/api", conversationRoutes);
 
 app.use(
   "/api/notebooks/:notebookId/sources",

@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 
 import { Notebook } from "../notebooks/notebook.model.js";
 import { Source } from "./source.model.js";
+import { Chunk } from "../chunks/chunk.model.js";
 import { IngestionJob } from "../ingestion/ingestion-job.model.js";
 
 import {
@@ -206,4 +207,132 @@ export async function getNotebookSources(
     .lean();
 
   return sources;
+}
+
+// ---------------- SOURCE DELETION ----------------
+
+export class SourceNotFoundError extends Error {
+  constructor() {
+    super("Source not found.");
+    this.name = "SourceNotFoundError";
+  }
+}
+
+export class SourceProcessingError extends Error {
+  constructor() {
+    super(
+      "This source is currently being processed. Please wait for processing to finish, then try deleting it again.",
+    );
+    this.name = "SourceProcessingError";
+  }
+}
+
+/**
+ * Permanently deletes a source owned by the authenticated user.
+ *
+ * Removes:
+ * 1. Waiting BullMQ jobs.
+ * 2. Original file from Backblaze B2.
+ * 3. MongoDB chunks.
+ * 4. MongoDB ingestion records.
+ * 5. MongoDB source record.
+ *
+ * If a worker is actively processing the document, deletion is rejected
+ * to avoid recreating chunks while deletion is taking place.
+ */
+export async function deleteSource(
+  userId: string,
+  sourceId: string,
+) {
+  const source = await Source.findOne({
+    _id: sourceId,
+    userId,
+  }).lean();
+
+  if (!source) {
+    throw new SourceNotFoundError();
+  }
+
+  const ingestionJobs = await IngestionJob.find({
+    sourceId: source._id,
+    userId,
+    notebookId: source.notebookId,
+  })
+    .select("_id queueJobId")
+    .lean();
+
+  // Remove waiting/delayed/retry jobs before deleting source data.
+  for (const ingestionJob of ingestionJobs) {
+    if (!ingestionJob.queueJobId) continue;
+
+    const queueJob = await documentProcessingQueue.getJob(
+      ingestionJob.queueJobId,
+    );
+
+    if (!queueJob) continue;
+
+    const state = await queueJob.getState();
+
+    // Never forcefully interrupt an active worker.
+    if (state === "active") {
+      throw new SourceProcessingError();
+    }
+
+    try {
+      await queueJob.remove();
+    } catch (error) {
+      // The worker might have claimed the job between getState()
+      // and remove(). Check again before deciding what happened.
+      const latestState = await queueJob
+        .getState()
+        .catch(() => "unknown");
+
+      if (latestState === "active") {
+        throw new SourceProcessingError();
+      }
+
+      throw error;
+    }
+  }
+
+  // Delete the original file from private Backblaze B2 storage.
+  // If this fails, keep MongoDB records so deletion can be retried.
+  await deleteStoredObject(source.storageKey);
+
+  // Keep MongoDB source, chunk, and ingestion records consistent.
+  // MongoDB Atlas supports transactions.
+  const session = await mongoose.startSession();
+
+  try {
+    await session.withTransaction(async () => {
+      const filter = {
+        sourceId: source._id,
+        userId,
+        notebookId: source.notebookId,
+      };
+
+      await Chunk.deleteMany(filter, { session });
+
+      await IngestionJob.deleteMany(filter, { session });
+
+      const result = await Source.deleteOne(
+        {
+          _id: source._id,
+          userId,
+        },
+        { session },
+      );
+
+      if (result.deletedCount !== 1) {
+        throw new SourceNotFoundError();
+      }
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  return {
+    sourceId: source._id.toString(),
+    filename: source.originalFilename,
+  };
 }

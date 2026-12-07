@@ -112,7 +112,7 @@ async function requestEmbeddings(
         model: config.model,
         input: texts,
         truncate: false,
-        keep_alive: "5m",
+        keep_alive: process.env.OLLAMA_KEEP_ALIVE || "30m",
       }),
 
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),

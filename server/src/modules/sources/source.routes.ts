@@ -15,6 +15,7 @@ import { handleSourceUpload } from "./source.upload.middleware.js";
 import {
   uploadSourceController,
   getNotebookSourcesController,
+  deleteSourceController,
 } from "./source.controller.js";
 
 const router = Router({
@@ -95,3 +96,16 @@ router.post(
 );
 
 export default router;
+
+// Source deletion is addressed by source ID.
+// The controller/service scope the lookup to the authenticated user.
+const sourceDeleteRouter = Router();
+
+sourceDeleteRouter.use(requireAuth);
+
+sourceDeleteRouter.delete(
+  "/:sourceId",
+  deleteSourceController,
+);
+
+export { sourceDeleteRouter };

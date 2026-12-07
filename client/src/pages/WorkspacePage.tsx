@@ -20,7 +20,10 @@ import { NotebookHeader } from "../features/notebooks/components/NotebookHeader"
 import { ChatMessageList } from "../features/chat/components/ChatMessageList";
 import { ChatComposer } from "../features/chat/components/ChatComposer";
 import { SourcePanel } from "../features/sources/components/SourcePanel";
+import { AddSourceMenu } from "../features/sources/components/AddSourceMenu";
+
 import {
+  CreateNotebookDialog,
   HelpDialog,
   PasteDialog,
   ProfileDialog,
@@ -29,9 +32,27 @@ import {
   type AnswerSettings,
   type DialogKind,
 } from "../features/workspace/WorkspaceDialogs";
-import { AddSourceMenu } from "../features/sources/components/AddSourceMenu";
-import { api, uploadFile, type AuthUser } from "../lib/api";
-import type { ChatMessage, Citation, SourceDocument } from "../types";
+
+import {
+  api,
+  uploadFile,
+  createNotebook,
+  createConversation,
+  getConversations,
+  getConversationMessages,
+  sendConversationMessage,
+  deleteConversation,
+  type AuthUser,
+  type Conversation as ApiConversation,
+  type ChatMessage as ApiChatMessage,
+  type NotebookDomain,
+} from "../lib/api";
+
+import type {
+  ChatMessage,
+  Citation,
+  SourceDocument,
+} from "../types";
 
 type WorkspacePageProps = {
   user: AuthUser;
@@ -134,70 +155,36 @@ function mapBackendSources(
   });
 }
 
-const initialMessages: ChatMessage[] = [
-  {
-    id: "m1",
-    role: "assistant",
-    content:
-      "Hi! I’m ready to help you study these materials. Ask a question, compare concepts, or request concise revision notes. I’ll show the source references available in this demo workspace.",
-    time: "2:41 PM",
-  },
-  {
-    id: "m2",
-    role: "user",
-    content:
-      "What are the key components of a data communication system?",
-    time: "2:42 PM",
-  },
-  {
-    id: "m3",
-    role: "assistant",
-    content: "A data communication system has **five key components**:",
-    bullets: [
-      {
-        title: "Sender",
-        detail: "The device that creates and sends the data.",
-      },
-      {
-        title: "Receiver",
-        detail: "The device that receives the data.",
-      },
-      {
-        title: "Message",
-        detail:
-          "The information being communicated, such as text, audio, or video.",
-      },
-      {
-        title: "Transmission medium",
-        detail:
-          "The path through which data travels, such as a cable or wireless signal.",
-      },
-      {
-        title: "Protocol",
-        detail: "The rules that govern how devices exchange data.",
-      },
-    ],
-    ending:
-      "These components work together to transfer information from one device to another.",
-    citations: [
-      {
-        id: "c1",
-        label: "Source 1 · page 3",
-        sourceId: "s1",
-        quote:
-          "Data communication is the exchange of data between two devices through some form of transmission medium.",
-      },
-      {
-        id: "c2",
-        label: "Source 2 · page 2",
-        sourceId: "s2",
-        quote:
-          "A protocol defines the rules that both the sender and receiver must follow to communicate.",
-      },
-    ],
-    time: "2:42 PM",
-  },
-];
+// Convert API messages into the format used by ChatMessageList.
+function mapApiMessage(message: ApiChatMessage): ChatMessage {
+  return {
+    id: message._id,
+    role: message.role,
+    content: message.content,
+    time: new Date(message.createdAt).toLocaleTimeString([], {
+      hour: "numeric",
+      minute: "2-digit",
+    }),
+    citations: message.citations?.map((citation) => {
+      const pageLabel =
+        typeof citation.pageStart === "number"
+          ? typeof citation.pageEnd === "number" &&
+            citation.pageEnd !== citation.pageStart
+            ? `pp. ${citation.pageStart}–${citation.pageEnd}`
+            : `p. ${citation.pageStart}`
+          : "";
+
+      return {
+        id: citation.citationId,
+        label: `${citation.filename || "Source"}${
+          pageLabel ? ` · ${pageLabel}` : ""
+        }`,
+        sourceId: citation.sourceId,
+        quote: citation.quote ?? "",
+      };
+    }),
+  };
+}
 
 export default function WorkspacePage({
   user,
@@ -211,18 +198,24 @@ export default function WorkspacePage({
   const [activeNotebookId, setActiveNotebookId] = useState("");
   const [activeNotebook, setActiveNotebook] = useState("");
 
-  // Sources now come from the backend instead of hardcoded sample files.
+  // Sources fetched from the backend.
   const [sources, setSources] = useState<SourceDocument[]>([]);
   const [sourcesReloadKey, setSourcesReloadKey] = useState(0);
 
-  const [messages, setMessages] = useState(initialMessages);
+  // Conversation state.
+  const [activeConversationId, setActiveConversationId] = useState("");
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [isLoadingConversation, setIsLoadingConversation] =
+    useState(false);
+  const [isSending, setIsSending] = useState(false);
+
   const [draft, setDraft] = useState("");
 
   const [selectedCitation, setSelectedCitation] =
     useState<Citation | null>(null);
 
   const [sourcePanelOpen, setSourcePanelOpen] = useState(
-    () => !window.matchMedia("(max-width: 850px)").matches
+    () => !window.matchMedia("(max-width: 850px)").matches,
   );
 
   useEffect(() => {
@@ -312,6 +305,8 @@ export default function WorkspacePage({
         } else {
           setActiveNotebook("");
           setActiveNotebookId("");
+          setActiveConversationId("");
+          setMessages([]);
           setSources([]);
           setActiveSourceId("");
         }
@@ -342,7 +337,6 @@ export default function WorkspacePage({
         return;
       }
 
-      // Clear the previous notebook's sources while loading.
       setSources([]);
       setActiveSourceId("");
       setSelectedCitation(null);
@@ -381,6 +375,68 @@ export default function WorkspacePage({
       cancelled = true;
     };
   }, [activeNotebookId, sourcesReloadKey]);
+
+  // Load the latest saved conversation whenever the notebook changes.
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadNotebookConversation() {
+      setMessages([]);
+      setActiveConversationId("");
+
+      if (!activeNotebookId) {
+        setIsLoadingConversation(false);
+        return;
+      }
+
+      setIsLoadingConversation(true);
+
+      try {
+        const response = await getConversations(activeNotebookId);
+
+        if (cancelled) return;
+
+        const sortedConversations = [...response.conversations].sort(
+          (a: ApiConversation, b: ApiConversation) =>
+            new Date(b.updatedAt).getTime() -
+            new Date(a.updatedAt).getTime(),
+        );
+
+        const latestConversation = sortedConversations[0];
+
+        if (!latestConversation) {
+          setActiveConversationId("");
+          setMessages([]);
+          return;
+        }
+
+        setActiveConversationId(latestConversation._id);
+
+        const messageResponse = await getConversationMessages(
+          latestConversation._id,
+        );
+
+        if (cancelled) return;
+
+        setMessages(messageResponse.messages.map(mapApiMessage));
+      } catch (error) {
+        if (cancelled) return;
+
+        console.error("Failed to load conversation:", error);
+        showToast("Couldn't load conversation history.");
+      } finally {
+        if (!cancelled) {
+          setIsLoadingConversation(false);
+        }
+      }
+    }
+
+    void loadNotebookConversation();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeNotebookId]);
 
   useEffect(() => {
     function handlePointerMove(event: PointerEvent) {
@@ -486,37 +542,101 @@ export default function WorkspacePage({
     setIsResizing(true);
   }
 
-  function sendMessage() {
+  // Send a real question to the backend RAG pipeline.
+  async function sendMessage() {
     const text = draft.trim();
-    if (!text) return;
 
-    const time = new Date().toLocaleTimeString([], {
-      hour: "numeric",
-      minute: "2-digit",
-    });
+    if (!text || isSending) return;
 
-    const userMessage: ChatMessage = {
-      id: crypto.randomUUID(),
+    if (!activeNotebookId) {
+      showToast("Select a notebook before asking a question.");
+      return;
+    }
+
+    if (isLoadingConversation) {
+      showToast("Your conversation is still loading.");
+      return;
+    }
+
+    const notebookId = activeNotebookId;
+    const optimisticId = crypto.randomUUID();
+
+    const optimisticMessage: ChatMessage = {
+      id: optimisticId,
       role: "user",
       content: text,
-      time,
+      time: new Date().toLocaleTimeString([], {
+        hour: "numeric",
+        minute: "2-digit",
+      }),
     };
 
-    const demoReply: ChatMessage = {
-      id: crypto.randomUUID(),
-      role: "assistant",
-      content:
-        "This is a demo response. The interface is working, but the document retrieval and AI pipeline have not been connected yet. In a later stage, answers will be generated from retrieved document passages.",
-      time,
-    };
-
-    setMessages((current) => [
-      ...current,
-      userMessage,
-      demoReply,
-    ]);
+    let conversationId = activeConversationId;
 
     setDraft("");
+    setIsSending(true);
+    setMessages((current) => [...current, optimisticMessage]);
+
+    try {
+      if (!conversationId) {
+        const response = await createConversation(notebookId);
+
+        conversationId = response.conversation._id;
+        setActiveConversationId(conversationId);
+      }
+
+      const response = await sendConversationMessage(
+        conversationId,
+        text,
+      );
+
+      if (activeNotebookId !== notebookId) return;
+
+      setMessages((current) => [
+        ...current.filter((message) => message.id !== optimisticId),
+        mapApiMessage(response.userMessage),
+        mapApiMessage(response.assistantMessage),
+      ]);
+    } catch (error) {
+      if (activeNotebookId !== notebookId) return;
+
+      console.error("Failed to send message:", error);
+
+      if (conversationId) {
+        try {
+          const response = await getConversationMessages(conversationId);
+
+          if (activeNotebookId === notebookId) {
+            setMessages(response.messages.map(mapApiMessage));
+          }
+        } catch (reloadError) {
+          console.error(
+            "Failed to reload messages after send error:",
+            reloadError,
+          );
+
+          setMessages((current) =>
+            current.filter((message) => message.id !== optimisticId),
+          );
+        }
+      } else {
+        setMessages((current) =>
+          current.filter((message) => message.id !== optimisticId),
+        );
+      }
+
+      setDraft(text);
+
+      showToast(
+        error instanceof Error
+          ? error.message
+          : "Couldn't send your message. Please try again.",
+      );
+    } finally {
+      if (activeNotebookId === notebookId) {
+        setIsSending(false);
+      }
+    }
   }
 
   function addDemoSource() {
@@ -595,7 +715,6 @@ export default function WorkspacePage({
       }
     }
 
-    // Reload actual source records from the backend after uploading.
     if (uploadedCount > 0) {
       if (activeNotebookId === notebookId) {
         setSourcesReloadKey((current) => current + 1);
@@ -662,6 +781,45 @@ export default function WorkspacePage({
 
     setDialog(null);
     setMobileNavOpen(false);
+  }
+
+  // Create a notebook through the backend API.
+  async function handleCreateNotebook(data: {
+    title: string;
+    description: string;
+    domain: NotebookDomain;
+  }) {
+    const response = await createNotebook(data);
+    const notebook = response.notebook;
+
+    // Add the new notebook to the sidebar.
+    setNotebooks((current) => [
+      notebook,
+      ...current.filter((item) => item._id !== notebook._id),
+    ]);
+
+    // Automatically open the newly created notebook.
+    setActiveNotebook(notebook.title);
+    setActiveNotebookId(notebook._id);
+
+    setActiveDomain(
+      notebook.domain.charAt(0).toUpperCase() +
+        notebook.domain.slice(1),
+    );
+
+    // Reset the previous notebook's workspace state.
+    setActiveConversationId("");
+    setMessages([]);
+    setSources([]);
+    setActiveSourceId("");
+    setSelectedCitation(null);
+    setDraft("");
+    setSourceSearch("");
+
+    setDialog(null);
+    setMobileNavOpen(false);
+
+    showToast("Notebook created successfully.");
   }
 
   function openSource(id: string) {
@@ -733,13 +891,34 @@ export default function WorkspacePage({
     showToast("Conversation exported.");
   }
 
-  function clearConversation() {
+  // Delete the saved conversation from MongoDB.
+  async function clearConversation() {
     if (!window.confirm("Clear this conversation? This can't be undone.")) {
       return;
     }
 
-    setMessages([]);
-    showToast("Conversation cleared.");
+    if (!activeConversationId) {
+      setMessages([]);
+      showToast("Conversation cleared.");
+      return;
+    }
+
+    try {
+      await deleteConversation(activeConversationId);
+
+      setMessages([]);
+      setActiveConversationId("");
+
+      showToast("Conversation cleared.");
+    } catch (error) {
+      console.error("Failed to clear conversation:", error);
+
+      showToast(
+        error instanceof Error
+          ? error.message
+          : "Couldn't clear this conversation.",
+      );
+    }
   }
 
   function closeSourcesPanel() {
@@ -847,10 +1026,15 @@ export default function WorkspacePage({
                   <h1>Let’s work through your sources.</h1>
                   <p className="intro-copy">
                     Explore your study materials in one place.
-                    Source references in this preview use sample data.
                   </p>
                 </div>
               </div>
+
+              {isLoadingConversation && (
+                <p className="intro-copy">
+                  Loading your conversation...
+                </p>
+              )}
 
               <ChatMessageList
                 messages={messages}
@@ -858,6 +1042,12 @@ export default function WorkspacePage({
                 showCitations={settings.showCitations}
                 onFollowUp={setDraft}
               />
+
+              {isSending && (
+                <p className="intro-copy">
+                  Fieldnotes is searching your sources and preparing an answer...
+                </p>
+              )}
 
               <div className="suggestion-row">
                 <button
@@ -910,7 +1100,7 @@ export default function WorkspacePage({
             />
 
             <p className="disclaimer">
-              Demo workspace · AI answers and document retrieval are not connected.
+              AI-generated answers are based on your notebook sources. Check the citations when reviewing important information.
             </p>
           </section>
 
@@ -1045,6 +1235,13 @@ export default function WorkspacePage({
           onClose={() => setDialog(null)}
         />
       ) : null}
+
+      {dialog === "createNotebook" && (
+        <CreateNotebookDialog
+          onCreate={handleCreateNotebook}
+          onClose={() => setDialog(null)}
+        />
+      )}
 
       {dialog === "settings" && (
         <SettingsDialog

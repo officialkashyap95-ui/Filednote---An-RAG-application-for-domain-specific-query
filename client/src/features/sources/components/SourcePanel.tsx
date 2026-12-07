@@ -1,5 +1,8 @@
+
+import { useState } from "react";
 import { FileType, Trash2 } from "lucide-react";
 import type { SourceDocument } from "../../../types";
+import { api } from "../../../lib/api";
 
 type Props = {
   sources: SourceDocument[];
@@ -14,6 +17,42 @@ export function SourcePanel({
   onSelect,
   onRemove,
 }: Props) {
+  const [deletingSourceId, setDeletingSourceId] =
+    useState<string | null>(null);
+
+  async function handleRemove(source: SourceDocument) {
+    if (deletingSourceId) return;
+
+    const confirmed = window.confirm(
+      `Permanently delete "${source.name}"?\n\nThis will remove the original file, its processed chunks, and its search data. This action cannot be undone.`,
+    );
+
+    if (!confirmed) return;
+
+    setDeletingSourceId(source.id);
+
+    try {
+      await api<{ message: string }>(
+        `/api/sources/${encodeURIComponent(source.id)}`,
+        {
+          method: "DELETE",
+        },
+      );
+
+      // Update the visible list only after backend confirmation.
+      onRemove(source.id);
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Unable to delete this source. Please try again.";
+
+      window.alert(message);
+    } finally {
+      setDeletingSourceId(null);
+    }
+  }
+
   if (sources.length === 0) {
     return (
       <div className="source-list source-list--empty">
@@ -28,42 +67,47 @@ export function SourcePanel({
 
   return (
     <div className="source-list">
-      {sources.map((source) => (
-        <div
-          key={source.id}
-          className={`source-item ${
-            source.id === activeSourceId ? "is-active" : ""
-          }`}
-        >
-          <button
-            type="button"
-            className="source-select"
-            onClick={() => onSelect(source.id)}
-          >
-            <span className={`file-icon file-icon--${source.color}`}>
-              {source.type}
-            </span>
+      {sources.map((source) => {
+        const isDeleting = deletingSourceId === source.id;
 
-            <span className="source-item-text">
-              <strong>{source.name}</strong>
-              <span>
+        return (
+          <div
+            key={source.id}
+            className={`source-item ${
+              source.id === activeSourceId ? "is-active" : ""
+            }`}
+          >
+            <button
+              type="button"
+              className="source-select"
+              onClick={() => onSelect(source.id)}
+            >
+              <span className={`file-icon file-icon--${source.color}`}>
                 {source.type}
-                {source.pages ? ` · ${source.pages} pages` : ""}
               </span>
-            </span>
-          </button>
 
-          <button
-            type="button"
-            className="source-remove"
-            aria-label={`Remove ${source.name}`}
-            title="Remove source"
-            onClick={() => onRemove(source.id)}
-          >
-            <Trash2 size={15} />
-          </button>
-        </div>
-      ))}
+              <span className="source-item-text">
+                <strong>{source.name}</strong>
+                <span>
+                  {source.type}
+                  {source.pages ? ` · ${source.pages} pages` : ""}
+                </span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="source-remove"
+              aria-label={`Delete ${source.name}`}
+              title={isDeleting ? "Deleting source…" : "Delete source"}
+              disabled={deletingSourceId !== null}
+              onClick={() => void handleRemove(source)}
+            >
+              <Trash2 size={15} />
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
 }

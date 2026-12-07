@@ -4,7 +4,7 @@ const API_BASE = (
 ).replace(/\/+$/, "");
 
 type ApiOptions = {
-  method?: "GET" | "POST";
+  method?: "GET" | "POST" | "DELETE";
   body?: unknown;
 };
 
@@ -77,7 +77,33 @@ export type AuthUser = {
   name: string;
   email: string;
 };
+export type NotebookDomain =
+  | "education"
+  | "legal"
+  | "medical"
+  | "agriculture"
+  | "universal";
 
+export type CreatedNotebook = {
+  _id: string;
+  title: string;
+  description: string;
+  domain: NotebookDomain;
+};
+
+export async function createNotebook(data: {
+  title: string;
+  description: string;
+  domain: NotebookDomain;
+}): Promise<{
+  message: string;
+  notebook: CreatedNotebook;
+}> {
+  return api("/api/notebooks", {
+    method: "POST",
+    body: data,
+  });
+}
 
 export async function uploadFile<T>(
   path: string,
@@ -109,4 +135,78 @@ export async function uploadFile<T>(
   }
 
   return data as T;
+}
+
+
+export type Conversation = {
+  _id: string;
+  userId: string;
+  notebookId: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type Citation = {
+  citationId: string;
+  sourceId: string;
+  chunkId: string;
+  filename: string;
+  pageStart: number | null;
+  pageEnd: number | null;
+  quote: string | null;
+};
+
+export type ChatMessage = {
+  _id: string;
+  conversationId: string;
+  role: "user" | "assistant";
+  content: string;
+  status: "pending" | "completed" | "failed";
+  citations?: Citation[];
+  model?: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export async function createConversation(
+  notebookId: string,
+): Promise<{ conversation: Conversation }> {
+  return api(`/api/notebooks/${notebookId}/conversations`, {
+    method: "POST",
+  });
+}
+
+export async function getConversations(
+  notebookId: string,
+): Promise<{ conversations: Conversation[]; count: number }> {
+  return api(`/api/notebooks/${notebookId}/conversations`);
+}
+
+export async function getConversationMessages(
+  conversationId: string,
+): Promise<{ messages: ChatMessage[]; count: number }> {
+  return api(`/api/conversations/${conversationId}/messages`);
+}
+
+export async function sendConversationMessage(
+  conversationId: string,
+  question: string,
+  sourceIds?: string[],
+): Promise<{
+  userMessage: ChatMessage;
+  assistantMessage: ChatMessage;
+}> {
+  return api(`/api/conversations/${conversationId}/messages`, {
+    method: "POST",
+    body: { question, sourceIds },
+  });
+}
+
+export async function deleteConversation(
+  conversationId: string,
+): Promise<{ message: string }> {
+  return api(`/api/conversations/${conversationId}`, {
+    method: "DELETE",
+  });
 }

@@ -113,7 +113,7 @@ export function AppSidebar({
   }
 
   function handleCreateNotebook() {
-    onNotice("Notebook creation isn't connected yet.");
+    onOpenDialog("createNotebook");
   }
 
   return (
@@ -188,9 +188,8 @@ export function AppSidebar({
               <button
                 key={name}
                 type="button"
-                className={`domain-item ${
-                  activeDomain === name ? "is-active" : ""
-                }`}
+                className={`domain-item ${activeDomain === name ? "is-active" : ""
+                  }`}
                 onClick={() => {
                   if (available) onDomainChange(name);
                 }}
@@ -222,19 +221,17 @@ export function AppSidebar({
               <button
                 key={notebook}
                 type="button"
-                className={`notebook-item ${
-                  activeNotebook === notebook ? "is-active" : ""
-                }`}
+                className={`notebook-item ${activeNotebook === notebook ? "is-active" : ""
+                  }`}
                 onClick={() => onNotebookChange(notebook)}
               >
                 <span
-                  className={`notebook-dot ${
-                    index % 3 === 0
+                  className={`notebook-dot ${index % 3 === 0
                       ? "dot-blue"
                       : index % 3 === 1
                         ? "dot-amber"
                         : "dot-rose"
-                  }`}
+                    }`}
                 />
 
                 <span>{notebook}</span>
@@ -352,9 +349,8 @@ export function AppSidebar({
 
           <button
             type="button"
-            className={`user-profile ${
-              workspaceMenuOpen ? "user-profile--open" : ""
-            }`}
+            className={`user-profile ${workspaceMenuOpen ? "user-profile--open" : ""
+              }`}
             aria-expanded={workspaceMenuOpen}
             aria-haspopup="dialog"
             onClick={() =>
@@ -370,9 +366,8 @@ export function AppSidebar({
 
             <ChevronDown
               size={18}
-              className={`workspace-chevron ${
-                workspaceMenuOpen ? "workspace-chevron--open" : ""
-              }`}
+              className={`workspace-chevron ${workspaceMenuOpen ? "workspace-chevron--open" : ""
+                }`}
             />
           </button>
         </div>

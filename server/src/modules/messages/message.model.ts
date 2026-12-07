@@ -49,6 +49,12 @@ const citationSchema = new Schema(
       maxlength: 2000,
       default: null,
     },
+    citationId: {
+      type: String,
+      required: true,
+      trim: true,
+      maxlength: 10,
+    },
   },
   {
     _id: false,
