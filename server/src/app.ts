@@ -2,9 +2,15 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
-import { sessionMiddleware } from "./config/session.js";
-import authRoutes from "./modules/auth/auth.routes.js";
 
+import { sessionMiddleware } from "./config/session.js";
+
+import authRoutes from "./modules/auth/auth.routes.js";
+import notebookRoutes from "./modules/notebooks/notebook.routes.js";
+import sourceRoutes, {
+  sourceDeleteRouter,
+} from "./modules/sources/source.routes.js";
+import conversationRoutes from "./modules/conversations/conversation.routes.js";
 const app = express();
 
 const clientOrigin =
@@ -29,7 +35,9 @@ app.use((req, res, next) => {
   const unsafeMethod = !["GET", "HEAD", "OPTIONS"].includes(req.method);
 
   if (unsafeMethod && req.get("origin") !== clientOrigin) {
-    res.status(403).json({ error: "Request origin not allowed." });
+    res.status(403).json({
+      error: "Request origin not allowed.",
+    });
     return;
   }
 
@@ -43,5 +51,16 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.use("/api/auth", authRoutes);
+
+// Delete a source by its ID.
+app.use("/api/sources", sourceDeleteRouter);
+app.use("/api", conversationRoutes);
+
+app.use(
+  "/api/notebooks/:notebookId/sources",
+  sourceRoutes,
+);
+
+app.use("/api/notebooks", notebookRoutes);
 
 export default app;

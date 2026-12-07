@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FileText, Search, X } from "lucide-react";
-import type { AuthUser } from "../../lib/api";
+import type { AuthUser, NotebookDomain } from "../../lib/api";
 import type { SourceDocument } from "../../types";
 
 export type DialogKind =
@@ -9,7 +9,8 @@ export type DialogKind =
   | "settings"
   | "profile"
   | "help"
-  | "paste";
+  | "paste"
+  | "createNotebook";
 
 export type AnswerSettings = {
   showCitations: boolean;
@@ -316,6 +317,115 @@ export function PasteDialog({
             onClick={() => onAdd(title.trim() || "Untitled note", text.trim())}
           >
             Add source
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+export function CreateNotebookDialog({
+  onCreate,
+  onClose,
+}: {
+  onCreate: (data: {
+    title: string;
+    description: string;
+    domain: NotebookDomain;
+  }) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [domain, setDomain] = useState<NotebookDomain>("education");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  async function handleCreate() {
+    if (!title.trim()) {
+      setError("Please enter a notebook name.");
+      return;
+    }
+
+    try {
+      setLoading(true);
+      setError("");
+
+      await onCreate({
+        title: title.trim(),
+        description: description.trim(),
+        domain,
+      });
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to create notebook. Please try again.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <Modal title="Create notebook" onClose={onClose}>
+      <div className="modal-form">
+        <label>
+          Notebook name
+          <input
+            value={title}
+            maxLength={120}
+            placeholder="e.g. Computer Networks"
+            onChange={(event) => setTitle(event.target.value)}
+          />
+        </label>
+
+        <label>
+          Description (optional)
+          <textarea
+            value={description}
+            maxLength={500}
+            rows={3}
+            placeholder="What will this notebook contain?"
+            onChange={(event) => setDescription(event.target.value)}
+          />
+        </label>
+
+        <label>
+          Domain
+          <select
+            value={domain}
+            onChange={(event) =>
+              setDomain(event.target.value as NotebookDomain)
+            }
+          >
+            <option value="education">Education</option>
+            <option value="legal">Legal</option>
+            <option value="medical">Medical</option>
+            <option value="agriculture">Agriculture</option>
+            <option value="universal">Universal</option>
+          </select>
+        </label>
+
+        {error && <p className="modal-error">{error}</p>}
+
+        <div className="modal-actions">
+          <button
+            type="button"
+            className="modal-secondary"
+            onClick={onClose}
+            disabled={loading}
+          >
+            Cancel
+          </button>
+
+          <button
+            type="button"
+            className="modal-primary"
+            disabled={!title.trim() || loading}
+            onClick={handleCreate}
+          >
+            {loading ? "Creating..." : "Create notebook"}
           </button>
         </div>
       </div>
