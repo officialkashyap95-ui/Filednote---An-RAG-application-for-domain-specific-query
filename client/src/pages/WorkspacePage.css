@@ -26,7 +26,14 @@
 }
 
 .app-shell button {
-  color: inherit;
+  color: var(--ink);
+}
+/* Buttons with dark backgrounds */
+.app-shell .new-notebook-button,
+.app-shell .send-button,
+.app-shell .modal-primary,
+.app-shell .domain-empty-button {
+  color: #fff;
 }
 
 .app-shell button:disabled {
@@ -972,6 +979,7 @@
   text-align: center;
 }
 
+
 /* Sources panel */
 
 .app-shell .right-panel {
@@ -997,6 +1005,7 @@
 .app-shell .panel-heading h2 {
   font-size: 16px;
   font-weight: 600;
+  color: var(--ink);
 }
 
 .app-shell .panel-heading span {
@@ -1004,21 +1013,24 @@
   font-size: 13px;
 }
 
+/* Search */
+
 .app-shell .source-search {
-  height: 38px;
-  padding: 0 10px;
+  height: 42px;
+  padding: 0 12px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   border: 1px solid #d9d6cb;
-  border-radius: 5px;
+  border-radius: 6px;
   background: var(--paper);
   color: var(--faint);
+  transition: border-color 0.15s ease;
 }
 
 .app-shell .source-search:focus-within {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(85, 89, 80, 0.12);
+  box-shadow: 0 0 0 3px rgba(85, 89, 80, 0.10);
 }
 
 .app-shell .source-search input {
@@ -1031,30 +1043,43 @@
   font-size: 14px;
 }
 
-.app-shell .add-source-button {
-  width: 100%;
-  min-height: 38px;
-  margin: 10px 0 12px;
-  padding: 0 10px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--soft);
-  font-size: 14px;
+.app-shell .source-search input::placeholder {
+  color: var(--faint);
 }
 
-.app-shell .add-source-button:hover {
-  background: var(--hover);
+/* Add source */
+
+.app-shell .add-source-button {
+  width: 100%;
+  min-height: 40px;
+  margin: 10px 0 16px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
+
+.app-shell .add-source-button:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: #d6d3c9;
+}
+
+/* Source list */
 
 .app-shell .source-list {
   min-height: 0;
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -1065,7 +1090,10 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  border-radius: 6px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
 .app-shell .source-item:hover {
@@ -1073,48 +1101,74 @@
 }
 
 .app-shell .source-item.is-active {
-  background: #eceae3;
+  background: #eeede7;
+  border-color: #e7e5dc;
 }
+
+/* Source selection button */
 
 .app-shell .source-select {
   min-width: 0;
   flex: 1;
-  padding: 9px 4px 9px 8px;
+  padding: 10px 6px 10px 9px;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 11px;
   border: 0;
+  border-radius: 6px;
   background: none;
+  color: var(--ink);
   text-align: left;
+  cursor: pointer;
 }
 
+.app-shell .source-select:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+.app-shell .source-select:disabled {
+  cursor: not-allowed;
+}
+
+/* File icon */
+
 .app-shell .file-icon {
-  width: 34px;
-  height: 38px;
+  width: 36px;
+  height: 40px;
   flex: none;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
-  padding-bottom: 5px;
-  border: 1px solid #d9d6cb;
-  border-radius: 4px;
+  border: 1px solid #dedbd1;
+  border-radius: 5px;
   background: var(--paper);
-  color: var(--muted);
+  color: #77776d;
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 650;
+  letter-spacing: 0.3px;
 }
+
+.app-shell .source-item.is-active .file-icon {
+  background: #fffefa;
+  border-color: #d5d2c7;
+}
+
+/* Filename and metadata */
 
 .app-shell .source-item-text {
   min-width: 0;
   flex: 1;
   display: flex;
   flex-direction: column;
+  gap: 2px;
 }
 
 .app-shell .source-item-text strong {
   overflow: hidden;
+  color: var(--ink);
   font-size: 13px;
   font-weight: 500;
+  line-height: 1.5;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1122,21 +1176,26 @@
 .app-shell .source-item-text span {
   color: var(--muted);
   font-size: 12px;
+  line-height: 1.4;
 }
+
+/* Delete button */
 
 .app-shell .source-remove {
   width: 30px;
   height: 30px;
-  margin-right: 4px;
+  margin-right: 5px;
   flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
   border: 0;
   border-radius: 5px;
-  background: none;
+  background: transparent;
   color: var(--faint);
   opacity: 0;
+  cursor: pointer;
+  transition: opacity 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
 
 .app-shell .source-item:hover .source-remove,
@@ -1144,10 +1203,16 @@
   opacity: 1;
 }
 
-.app-shell .source-remove:hover {
+.app-shell .source-remove:hover:not(:disabled) {
   background: #e7e6df;
   color: var(--danger);
 }
+
+.app-shell .source-remove:disabled {
+  cursor: not-allowed;
+}
+
+/* Empty state */
 
 .app-shell .sources-empty {
   padding: 28px 10px;
@@ -1158,6 +1223,18 @@
   color: var(--muted);
   text-align: center;
 }
+
+.app-shell .sources-empty strong {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.app-shell .sources-empty span {
+  font-size: 12px;
+}
+
+/* Source preview */
 
 .app-shell .source-detail {
   margin-top: auto;
@@ -1177,6 +1254,7 @@
 .app-shell .preview-file {
   margin-top: 10px;
   overflow-wrap: anywhere;
+  color: var(--ink);
   font-size: 14px;
   font-weight: 500;
 }
@@ -1203,9 +1281,11 @@
   gap: 4px;
   border: 0;
   background: none;
+  color: var(--ink);
   font-size: 13px;
   text-decoration: underline;
   text-underline-offset: 3px;
+  cursor: pointer;
 }
 
 .app-shell .text-link:hover {
@@ -1217,6 +1297,15 @@
   color: var(--muted);
   font-size: 13px;
 }
+
+/* Mobile */
+
+@media (max-width: 850px) {
+  .app-shell .source-remove {
+    opacity: 1;
+  }
+}
+
 
 /* Dialogs */
 
@@ -1679,5 +1768,362 @@
 @media (prefers-reduced-motion: reduce) {
   .app-shell * {
     transition: none !important;
+  }
+}
+
+
+/* =========================================
+   DOMAIN EMPTY WORKSPACE
+========================================= */
+
+.conversation-scroll--empty {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px;
+  overflow-y: auto;
+}
+
+.domain-empty-state {
+  width: min(100%, 650px);
+  min-height: 390px;
+  margin: auto;
+  padding: 52px 55px;
+
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+
+  text-align: center;
+
+  background: #faf9f6;
+  border: 1px solid #e8e5dc;
+  border-radius: 16px;
+
+  box-shadow: 0 8px 30px rgba(40, 39, 33, 0.025);
+}
+
+.domain-empty-icon {
+  width: 58px;
+  height: 58px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  color: #34342f;
+  background: #efeee8;
+  border: 1px solid #e5e3da;
+  border-radius: 14px;
+
+  margin-bottom: 25px;
+}
+
+.domain-empty-eyebrow {
+  margin-bottom: 16px;
+
+  color: #89877f;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 2px;
+}
+
+.domain-empty-state h1 {
+  max-width: 510px;
+  margin: 0;
+
+  color: #292a26;
+  font-family: inherit;
+  font-size: clamp(27px, 3vw, 35px);
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -1.25px;
+}
+
+.domain-empty-state > p {
+  max-width: 405px;
+  margin: 17px 0 27px;
+
+  color: #77766f;
+  font-size: 13.5px;
+  line-height: 1.8;
+}
+
+.domain-empty-button {
+  min-height: 46px;
+  padding: 0 22px;
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+
+  color: #ffffff;
+  background: #292a26;
+  border: 1px solid #292a26;
+  border-radius: 7px;
+
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1;
+
+  cursor: pointer;
+  transition:
+    background 160ms ease,
+    border-color 160ms ease,
+    transform 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.domain-empty-button span {
+  color: inherit;
+}
+
+.domain-empty-button svg {
+  flex-shrink: 0;
+}
+
+.domain-empty-button:hover {
+  color: #ffffff;
+  background: #41413b;
+  border-color: #41413b;
+  box-shadow: 0 4px 12px rgba(35, 35, 30, 0.12);
+  transform: translateY(-1px);
+}
+
+.domain-empty-button:active {
+  transform: translateY(0);
+}
+
+.domain-empty-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+
+  margin-top: 25px;
+
+  color: #929087;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.domain-empty-note svg {
+  color: #858278;
+  flex-shrink: 0;
+}
+
+@media (max-width: 850px) {
+  .conversation-scroll--empty {
+    padding: 25px 18px;
+  }
+
+  .domain-empty-state {
+    min-height: 350px;
+    padding: 38px 25px;
+  }
+}
+
+@media (max-width: 480px) {
+  .domain-empty-state {
+    min-height: 320px;
+    padding: 32px 20px;
+  }
+
+  .domain-empty-state h1 {
+    font-size: 27px;
+  }
+
+  .domain-empty-state > p {
+    font-size: 13px;
+  }
+
+  .domain-empty-button {
+    width: 100%;
+    max-width: 290px;
+  }
+}
+
+
+/* Notebook row actions */
+
+.app-shell .notebook-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  border-radius: 5px;
+}
+
+.app-shell .notebook-row:hover {
+  background: var(--hover);
+}
+
+.app-shell .notebook-row .notebook-item {
+  min-width: 0;
+  flex: 1;
+}
+
+.app-shell .notebook-delete-trigger {
+  width: 28px;
+  height: 28px;
+  margin-right: 4px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  opacity: 0;
+  cursor: pointer;
+}
+
+.app-shell .notebook-row:hover .notebook-delete-trigger,
+.app-shell .notebook-delete-trigger:focus-visible {
+  opacity: 1;
+}
+
+.app-shell .notebook-delete-trigger:hover {
+  background: #e7e6df;
+  color: var(--ink);
+}
+
+/* Delete confirmation */
+
+.app-shell .notebook-delete-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  padding: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(41, 43, 39, 0.38);
+}
+
+.app-shell .notebook-delete-dialog {
+  width: 100%;
+  max-width: 420px;
+  padding: 25px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: 0 18px 55px rgba(41, 43, 39, 0.18);
+}
+
+.app-shell .notebook-delete-icon {
+  width: 42px;
+  height: 42px;
+  margin-bottom: 17px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #eadbd6;
+  border-radius: 8px;
+  background: #f8efec;
+  color: var(--danger);
+}
+
+.app-shell .notebook-delete-dialog h2 {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 23px;
+  font-weight: 400;
+}
+
+.app-shell .notebook-delete-dialog > p {
+  margin-top: 9px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.app-shell .notebook-delete-dialog > p strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.app-shell .notebook-delete-warning {
+  margin-top: 18px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--soft);
+  color: #55564e;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.app-shell .notebook-delete-warning ul {
+  margin: 8px 0;
+  padding-left: 19px;
+}
+
+.app-shell .notebook-delete-warning strong {
+  color: var(--danger);
+  font-weight: 500;
+}
+
+.app-shell .notebook-delete-error {
+  color: var(--danger) !important;
+  font-size: 13px;
+}
+
+.app-shell .notebook-delete-actions {
+  margin-top: 22px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+}
+
+.app-shell .notebook-delete-cancel,
+.app-shell .notebook-delete-confirm {
+  min-height: 38px;
+  padding: 0 15px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.app-shell .notebook-delete-cancel {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.app-shell .notebook-delete-cancel:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.app-shell .notebook-delete-confirm {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #fff;
+}
+
+.app-shell .notebook-delete-confirm:hover:not(:disabled) {
+  background: #941c13;
+}
+
+.app-shell .notebook-delete-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+@media (max-width: 850px) {
+  .app-shell .notebook-delete-trigger {
+    opacity: 1;
+  }
+
+  .app-shell .notebook-delete-dialog {
+    padding: 21px;
   }
 }

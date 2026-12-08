@@ -77,6 +77,7 @@ export async function uploadSourceController(
                 checksumSha256: source.checksumSha256,
                 processingStatus: source.processingStatus,
                 extractionStatus: source.extractionStatus,
+                pageCount: source.pageCount ?? null,
                 createdAt: source.createdAt,
             },
 
@@ -147,6 +148,7 @@ export async function getNotebookSourcesController(
                 checksumSha256: source.checksumSha256,
                 processingStatus: source.processingStatus,
                 extractionStatus: source.extractionStatus,
+                pageCount: source.pageCount ?? null,
                 createdAt: source.createdAt,
             })),
             count: sources.length,

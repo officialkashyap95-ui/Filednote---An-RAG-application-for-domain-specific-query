@@ -13,8 +13,10 @@ import {
   X,
   ArrowUpRight,
   GripVertical,
+  Plus,
 } from "lucide-react";
 import "./WorkspacePage.css";
+
 import { AppSidebar } from "../layouts/AppSidebar";
 import { NotebookHeader } from "../features/notebooks/components/NotebookHeader";
 import { ChatMessageList } from "../features/chat/components/ChatMessageList";
@@ -63,8 +65,27 @@ type WorkspacePageProps = {
 type NotebookRecord = {
   _id: string;
   title: string;
-  domain: string;
+  domain: NotebookDomain;
 };
+
+function formatDomainName(domain: NotebookDomain) {
+  return domain.charAt(0).toUpperCase() + domain.slice(1);
+}
+
+function getDomainDescription(domain: NotebookDomain) {
+  switch (domain) {
+    case "education":
+      return "learning";
+    case "legal":
+      return "legal research";
+    case "agriculture":
+      return "agricultural research";
+    case "medical":
+      return "medical knowledge";
+    default:
+      return "ideas and research";
+  }
+}
 
 type BackendSource = {
   id: string;
@@ -75,6 +96,7 @@ type BackendSource = {
   checksumSha256: string;
   processingStatus: string;
   extractionStatus: string;
+  pageCount: number | null;
   createdAt: string;
 };
 
@@ -191,12 +213,22 @@ export default function WorkspacePage({
   onLogout,
   signingOut,
 }: WorkspacePageProps) {
-  const [activeDomain, setActiveDomain] = useState("Education");
+  const [activeDomain, setActiveDomain] =
+    useState<NotebookDomain>("education");
 
-  // Real notebooks fetched from the backend.
+  // All notebooks belonging to the authenticated user.
   const [notebooks, setNotebooks] = useState<NotebookRecord[]>([]);
   const [activeNotebookId, setActiveNotebookId] = useState("");
   const [activeNotebook, setActiveNotebook] = useState("");
+
+  // Only show notebooks from the currently selected domain.
+  const domainNotebooks = useMemo(
+    () =>
+      notebooks.filter(
+        (notebook) => notebook.domain === activeDomain,
+      ),
+    [notebooks, activeDomain],
+  );
 
   // Sources fetched from the backend.
   const [sources, setSources] = useState<SourceDocument[]>([]);
@@ -248,6 +280,7 @@ export default function WorkspacePage({
   const [isResizing, setIsResizing] = useState(false);
 
   const dragRef = useRef<DragState | null>(null);
+
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
@@ -277,7 +310,7 @@ export default function WorkspacePage({
     }, 2800);
   }
 
-  // Load the authenticated user's real notebooks.
+  // Load the authenticated user's notebooks.
   useEffect(() => {
     let cancelled = false;
 
@@ -292,16 +325,15 @@ export default function WorkspacePage({
 
         setNotebooks(response.notebooks);
 
-        if (response.notebooks.length > 0) {
-          const firstNotebook = response.notebooks[0];
+        // Start in Education. Do not automatically open a notebook
+        // belonging to another domain.
+        const firstEducationNotebook = response.notebooks.find(
+          (notebook) => notebook.domain === "education",
+        );
 
-          setActiveNotebook(firstNotebook.title);
-          setActiveNotebookId(firstNotebook._id);
-
-          setActiveDomain(
-            firstNotebook.domain.charAt(0).toUpperCase() +
-              firstNotebook.domain.slice(1),
-          );
+        if (firstEducationNotebook) {
+          setActiveNotebook(firstEducationNotebook.title);
+          setActiveNotebookId(firstEducationNotebook._id);
         } else {
           setActiveNotebook("");
           setActiveNotebookId("");
@@ -519,6 +551,7 @@ export default function WorkspacePage({
     }
 
     window.addEventListener("keydown", handleKeyDown);
+
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
@@ -725,7 +758,7 @@ export default function WorkspacePage({
     if (failed > 0) {
       showToast(
         `${uploadedCount} uploaded, ${failed} failed.` +
-          (firstError ? ` ${firstError}` : ""),
+        (firstError ? ` ${firstError}` : ""),
       );
       return;
     }
@@ -734,8 +767,8 @@ export default function WorkspacePage({
       `${uploadedCount} ${
         uploadedCount === 1 ? "source" : "sources"
       } uploaded successfully.` +
-        (skipped ? ` ${skipped} unsupported files skipped.` : "") +
-        " Processing is queued.",
+      (skipped ? ` ${skipped} unsupported files skipped.` : "") +
+      " Processing is queued.",
     );
   }
 
@@ -762,9 +795,11 @@ export default function WorkspacePage({
     setSourcePanelOpen(true);
   }
 
-  // Switch using the real notebook record, not just its display name.
-  function openNotebook(name: string) {
-    const notebook = notebooks.find((item) => item.title === name);
+  // Open notebooks by ID so identical titles in different domains never clash.
+  function openNotebook(notebookId: string) {
+    const notebook = notebooks.find(
+      (item) => item._id === notebookId,
+    );
 
     if (!notebook) {
       showToast("This notebook could not be found.");
@@ -773,12 +808,46 @@ export default function WorkspacePage({
 
     setActiveNotebook(notebook.title);
     setActiveNotebookId(notebook._id);
+    setActiveDomain(notebook.domain);
 
-    setActiveDomain(
-      notebook.domain.charAt(0).toUpperCase() +
-        notebook.domain.slice(1),
+    setActiveConversationId("");
+    setMessages([]);
+    setSources([]);
+    setActiveSourceId("");
+    setSelectedCitation(null);
+    setDraft("");
+    setSourceSearch("");
+
+    setDialog(null);
+    setMobileNavOpen(false);
+  }
+
+  // Switch domains and open a notebook from the selected domain.
+  function handleDomainChange(domain: NotebookDomain) {
+    if (domain === activeDomain && activeNotebookId) return;
+
+    setActiveDomain(domain);
+
+    const firstNotebook = notebooks.find(
+      (notebook) => notebook.domain === domain,
     );
 
+    if (firstNotebook) {
+      openNotebook(firstNotebook._id);
+      return;
+    }
+
+    // This domain has no notebooks. Clear the previous notebook's data
+    // from the visible workspace.
+    setActiveNotebook("");
+    setActiveNotebookId("");
+    setActiveConversationId("");
+    setMessages([]);
+    setSources([]);
+    setActiveSourceId("");
+    setSelectedCitation(null);
+    setDraft("");
+    setSourceSearch("");
     setDialog(null);
     setMobileNavOpen(false);
   }
@@ -801,11 +870,7 @@ export default function WorkspacePage({
     // Automatically open the newly created notebook.
     setActiveNotebook(notebook.title);
     setActiveNotebookId(notebook._id);
-
-    setActiveDomain(
-      notebook.domain.charAt(0).toUpperCase() +
-        notebook.domain.slice(1),
-    );
+    setActiveDomain(notebook.domain);
 
     // Reset the previous notebook's workspace state.
     setActiveConversationId("");
@@ -822,6 +887,53 @@ export default function WorkspacePage({
     showToast("Notebook created successfully.");
   }
 
+  // Delete a notebook and its associated data through the backend.
+  async function handleDeleteNotebook(notebookId: string) {
+    // Call the backend DELETE endpoint.
+    await api(
+      `/api/notebooks/${encodeURIComponent(notebookId)}`,
+      {
+        method: "DELETE",
+      },
+    );
+
+    // Remove the deleted notebook from frontend state.
+    setNotebooks((current) =>
+      current.filter((notebook) => notebook._id !== notebookId),
+    );
+
+    // If another notebook was deleted, leave the active workspace alone.
+    if (activeNotebookId !== notebookId) {
+      showToast("Notebook deleted successfully.");
+      return;
+    }
+
+    // Find another notebook in the current domain.
+    const nextNotebook = notebooks.find(
+      (notebook) =>
+        notebook._id !== notebookId &&
+        notebook.domain === activeDomain,
+    );
+
+    if (nextNotebook) {
+      // Open the next available notebook.
+      openNotebook(nextNotebook._id);
+    } else {
+      // No notebooks remain in this domain.
+      setActiveNotebook("");
+      setActiveNotebookId("");
+      setActiveConversationId("");
+      setMessages([]);
+      setSources([]);
+      setActiveSourceId("");
+      setSelectedCitation(null);
+      setDraft("");
+      setSourceSearch("");
+    }
+
+    showToast("Notebook deleted successfully.");
+  }
+
   function openSource(id: string) {
     setActiveSourceId(id);
     setSelectedCitation(null);
@@ -830,7 +942,9 @@ export default function WorkspacePage({
   }
 
   function removeSource(id: string) {
-    const remaining = sources.filter((source) => source.id !== id);
+    const remaining = sources.filter(
+      (source) => source.id !== id,
+    );
 
     setSources(remaining);
 
@@ -856,12 +970,14 @@ export default function WorkspacePage({
 
   function exportConversation() {
     const lines = messages.map((message) => {
-      const who = message.role === "assistant" ? "Fieldnotes" : "You";
+      const who =
+        message.role === "assistant" ? "Fieldnotes" : "You";
 
       const body = [
         message.content,
         ...(message.bullets ?? []).map(
-          (item, index) => `${index + 1}. ${item.title}: ${item.detail}`,
+          (item, index) =>
+            `${index + 1}. ${item.title}: ${item.detail}`,
         ),
         message.ending ?? "",
       ]
@@ -883,9 +999,11 @@ export default function WorkspacePage({
     const link = document.createElement("a");
 
     link.href = url;
-    link.download = `${activeNotebook.toLowerCase().replace(/\s+/g, "-")}.txt`;
-    link.click();
+    link.download = `${activeNotebook
+      .toLowerCase()
+      .replace(/\s+/g, "-")}.txt`;
 
+    link.click();
     URL.revokeObjectURL(url);
 
     showToast("Conversation exported.");
@@ -893,7 +1011,11 @@ export default function WorkspacePage({
 
   // Delete the saved conversation from MongoDB.
   async function clearConversation() {
-    if (!window.confirm("Clear this conversation? This can't be undone.")) {
+    if (
+      !window.confirm(
+        "Clear this conversation? This can't be undone.",
+      )
+    ) {
       return;
     }
 
@@ -936,10 +1058,11 @@ export default function WorkspacePage({
     >
       <AppSidebar
         activeDomain={activeDomain}
-        activeNotebook={activeNotebook}
-        notebooks={notebooks.map((notebook) => notebook.title)}
-        onDomainChange={setActiveDomain}
+        activeNotebookId={activeNotebookId}
+        notebooks={domainNotebooks}
+        onDomainChange={handleDomainChange}
         onNotebookChange={openNotebook}
+        onDeleteNotebook={handleDeleteNotebook}
         open={mobileNavOpen}
         onClose={() => setMobileNavOpen(false)}
         user={user}
@@ -995,14 +1118,18 @@ export default function WorkspacePage({
         </header>
 
         <NotebookHeader
-          title={activeNotebook}
+          title={
+            activeNotebook ||
+            `${formatDomainName(activeDomain)} notebooks`
+          }
           domain={activeDomain}
           sourceCount={sources.length}
           onToggleSources={() =>
             setSourcePanelOpen((open) => !open)
           }
           sourcePanelOpen={sourcePanelOpen}
-          notebooks={notebooks.map((notebook) => notebook.title)}
+          notebooks={domainNotebooks}
+          activeNotebookId={activeNotebookId}
           onSelectNotebook={openNotebook}
           onShare={() => void shareNotebook()}
           onExport={exportConversation}
@@ -1020,91 +1147,145 @@ export default function WorkspacePage({
           }
         >
           <section className="conversation-column">
-            <div className="conversation-scroll">
-              <div className="conversation-intro">
-                <div>
-                  <h1>Let’s work through your sources.</h1>
-                  <p className="intro-copy">
-                    Explore your study materials in one place.
-                  </p>
+            <div
+              className={`conversation-scroll ${
+                !activeNotebookId
+                  ? "conversation-scroll--empty"
+                  : ""
+              }`}
+            >
+              {activeNotebookId ? (
+                <div className="conversation-intro">
+                  <div>
+                    <h1>Let’s work through your sources.</h1>
+                    <p className="intro-copy">
+                      Explore your materials in one place.
+                    </p>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <section className="domain-empty-state">
+                  <div className="domain-empty-icon">
+                    <BookOpen size={27} strokeWidth={1.6} />
+                  </div>
 
-              {isLoadingConversation && (
+                  <span className="domain-empty-eyebrow">
+                    {formatDomainName(activeDomain).toUpperCase()} WORKSPACE
+                  </span>
+
+                  <h1>
+                    A space for your {getDomainDescription(activeDomain)}.
+                  </h1>
+
+                  <p>
+                    Bring your documents, references, and ideas together.
+                    Create a notebook to start building your knowledge space.
+                  </p>
+
+                  <button
+                    type="button"
+                    className="domain-empty-button"
+                    onClick={() => setDialog("createNotebook")}
+                  >
+                    <Plus size={17} strokeWidth={2} />
+                    <span>
+                      Create {formatDomainName(activeDomain).toLowerCase()} notebook
+                    </span>
+                  </button>
+
+                  <div className="domain-empty-note">
+                    <Check size={13} />
+                    <span>
+                      Private notebooks, organized separately by domain
+                    </span>
+                  </div>
+                </section>
+              )}
+
+              {isLoadingConversation && activeNotebookId && (
                 <p className="intro-copy">
                   Loading your conversation...
                 </p>
               )}
 
-              <ChatMessageList
-                messages={messages}
-                onCitationClick={selectCitation}
-                showCitations={settings.showCitations}
-                onFollowUp={setDraft}
-              />
+              {activeNotebookId && (
+                <ChatMessageList
+                  messages={messages}
+                  onCitationClick={selectCitation}
+                  showCitations={settings.showCitations}
+                  onFollowUp={setDraft}
+                />
+              )}
 
-              {isSending && (
+              {isSending && activeNotebookId && (
                 <p className="intro-copy">
                   Fieldnotes is searching your sources and preparing an answer...
                 </p>
               )}
 
-              <div className="suggestion-row">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setDraft(
-                      "Summarise the key concepts in these sources.",
-                    )
-                  }
-                >
-                  <FileText size={15} />
-                  Summarise sources
-                </button>
+              {activeNotebookId && (
+                <div className="suggestion-row">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft(
+                        "Summarise the key concepts in these sources.",
+                      )
+                    }
+                  >
+                    <FileText size={15} />
+                    Summarise sources
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    setDraft(
-                      "Create exam revision notes from these documents.",
-                    )
-                  }
-                >
-                  <GraduationCap size={15} />
-                  Make revision notes
-                </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft(
+                        "Create exam revision notes from these documents.",
+                      )
+                    }
+                  >
+                    <GraduationCap size={15} />
+                    Make revision notes
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    setDraft(
-                      "Compare the main concepts across these sources.",
-                    )
-                  }
-                >
-                  <Search size={15} />
-                  Compare concepts
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft(
+                        "Compare the main concepts across these sources.",
+                      )
+                    }
+                  >
+                    <Search size={15} />
+                    Compare concepts
+                  </button>
+                </div>
+              )}
             </div>
 
-            <ChatComposer
-              value={draft}
-              onChange={setDraft}
-              onSend={sendMessage}
-              onUploadFiles={(files) => void addFiles(files)}
-              onPasteText={() => setDialog("paste")}
-              onAddSample={addDemoSource}
-              onOpenSettings={() => setDialog("settings")}
-              enterToSend={settings.enterToSend}
-            />
+            {activeNotebookId && (
+              <>
+                <ChatComposer
+                  value={draft}
+                  onChange={setDraft}
+                  onSend={sendMessage}
+                  onUploadFiles={(files) => void addFiles(files)}
+                  onPasteText={() => setDialog("paste")}
+                  onAddSample={addDemoSource}
+                  onOpenSettings={() => setDialog("settings")}
+                  enterToSend={settings.enterToSend}
+                />
 
-            <p className="disclaimer">
-              AI-generated answers are based on your notebook sources. Check the citations when reviewing important information.
-            </p>
+                <p className="disclaimer">
+                  AI-generated answers are based on your notebook sources.
+                  Check the citations when reviewing important information.
+                </p>
+              </>
+            )}
           </section>
 
-          {sourcePanelOpen && (
+          {sourcePanelOpen && activeNotebookId && (
             <>
               <button
                 type="button"
@@ -1215,7 +1396,7 @@ export default function WorkspacePage({
         </div>
       </main>
 
-      {sourcePanelOpen && (
+      {sourcePanelOpen && activeNotebookId && (
         <button
           type="button"
           className="mobile-sources-scrim"
@@ -1227,9 +1408,9 @@ export default function WorkspacePage({
       {dialog === "search" || dialog === "notebooks" ? (
         <SearchDialog
           mode={dialog}
-          notebooks={notebooks.map((notebook) => notebook.title)}
+          notebooks={notebooks}
+          activeNotebookId={activeNotebookId}
           sources={sources}
-          activeNotebook={activeNotebook}
           onOpenNotebook={openNotebook}
           onOpenSource={openSource}
           onClose={() => setDialog(null)}
@@ -1238,6 +1419,7 @@ export default function WorkspacePage({
 
       {dialog === "createNotebook" && (
         <CreateNotebookDialog
+          defaultDomain={activeDomain}
           onCreate={handleCreateNotebook}
           onClose={() => setDialog(null)}
         />
@@ -1252,7 +1434,10 @@ export default function WorkspacePage({
       )}
 
       {dialog === "profile" && (
-        <ProfileDialog user={user} onClose={() => setDialog(null)} />
+        <ProfileDialog
+          user={user}
+          onClose={() => setDialog(null)}
+        />
       )}
 
       {dialog === "paste" && (

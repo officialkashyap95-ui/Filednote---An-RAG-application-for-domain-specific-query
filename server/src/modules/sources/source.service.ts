@@ -201,7 +201,7 @@ export async function getNotebookSources(
     notebookId,
   })
     .select(
-      "_id notebookId originalFilename mimeType fileSize checksumSha256 processingStatus extractionStatus createdAt",
+      "_id notebookId originalFilename mimeType fileSize checksumSha256 processingStatus extractionStatus pageCount createdAt",
     )
     .sort({ createdAt: -1 })
     .lean();
