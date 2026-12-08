@@ -12,6 +12,9 @@ import {
   validateUpdateNotebook,
   isValidNotebookId,
 } from "./notebook.validation.js";
+import {
+  SourceProcessingError,
+} from "../sources/source.service.js";
 
 export async function createNotebookController(
   req: Request,
@@ -122,6 +125,7 @@ export async function updateNotebookController(
   }
 }
 
+
 export async function deleteNotebookController(
   req: Request,
   res: Response,
@@ -129,7 +133,9 @@ export async function deleteNotebookController(
   const notebookId = String(req.params.id);
 
   if (!isValidNotebookId(notebookId)) {
-    res.status(400).json({ error: "Invalid notebook ID." });
+    res.status(400).json({
+      error: "Invalid notebook ID.",
+    });
     return;
   }
 
@@ -139,24 +145,31 @@ export async function deleteNotebookController(
       notebookId,
     );
 
-    if (!result.deleted && result.reason === "not_found") {
-      res.status(404).json({ error: "Notebook not found." });
-      return;
-    }
-
-    if (!result.deleted && result.reason === "has_dependencies") {
-      res.status(409).json({
-        error: "This notebook cannot be deleted while it contains sources or conversations.",
-        sourceCount: result.sourceCount,
-        conversationCount: result.conversationCount,
+    if (!result.deleted) {
+      res.status(404).json({
+        error: "Notebook not found.",
       });
       return;
     }
 
     res.status(200).json({
-      message: "Notebook deleted successfully.",
+      message:
+        "Notebook and all its associated data deleted successfully.",
     });
-  } catch {
-    res.status(500).json({ error: "Unable to delete notebook." });
+  } catch (error) {
+    if (error instanceof SourceProcessingError) {
+      res.status(409).json({
+        error:
+          "One or more documents are currently being processed. Please wait until processing finishes, then try deleting the notebook again.",
+      });
+      return;
+    }
+
+    console.error("Notebook deletion failed:", error);
+
+    res.status(500).json({
+      error:
+        "Unable to delete notebook. Please try again.",
+    });
   }
 }

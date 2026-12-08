@@ -1,3 +1,4 @@
+
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FileText, Search, X } from "lucide-react";
 import type { AuthUser, NotebookDomain } from "../../lib/api";
@@ -30,7 +31,9 @@ function Modal({
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") onClose();
     }
+
     document.addEventListener("keydown", onKey);
+
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
 
@@ -44,6 +47,7 @@ function Modal({
       <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
+
           <button
             type="button"
             className="icon-button"
@@ -53,18 +57,25 @@ function Modal({
             <X size={18} />
           </button>
         </div>
+
         {children}
       </div>
     </div>
   );
 }
 
+type NotebookListItem = {
+  _id: string;
+  title: string;
+  domain: NotebookDomain;
+};
+
 type SearchProps = {
   mode: "search" | "notebooks";
-  notebooks: string[];
+  notebooks: NotebookListItem[];
   sources: SourceDocument[];
-  activeNotebook: string;
-  onOpenNotebook: (name: string) => void;
+  activeNotebookId: string;
+  onOpenNotebook: (notebookId: string) => void;
   onOpenSource: (id: string) => void;
   onClose: () => void;
 };
@@ -73,7 +84,7 @@ export function SearchDialog({
   mode,
   notebooks,
   sources,
-  activeNotebook,
+  activeNotebookId,
   onOpenNotebook,
   onOpenSource,
   onClose,
@@ -86,16 +97,27 @@ export function SearchDialog({
   }, []);
 
   const q = query.trim().toLowerCase();
-  const matchedNotebooks = notebooks.filter((n) => n.toLowerCase().includes(q));
+
+  const matchedNotebooks = notebooks.filter((notebook) =>
+    notebook.title.toLowerCase().includes(q),
+  );
+
   const matchedSources =
     mode === "search"
-      ? sources.filter((s) => s.name.toLowerCase().includes(q))
+      ? sources.filter((source) =>
+          source.name.toLowerCase().includes(q),
+        )
       : [];
-  const empty = matchedNotebooks.length === 0 && matchedSources.length === 0;
+
+  const empty =
+    matchedNotebooks.length === 0 && matchedSources.length === 0;
 
   function openFirst() {
-    if (matchedNotebooks[0]) onOpenNotebook(matchedNotebooks[0]);
-    else if (matchedSources[0]) onOpenSource(matchedSources[0].id);
+    if (matchedNotebooks[0]) {
+      onOpenNotebook(matchedNotebooks[0]._id);
+    } else if (matchedSources[0]) {
+      onOpenSource(matchedSources[0].id);
+    }
   }
 
   return (
@@ -105,6 +127,7 @@ export function SearchDialog({
     >
       <label className="modal-search">
         <Search size={16} />
+
         <input
           ref={inputRef}
           value={query}
@@ -123,18 +146,22 @@ export function SearchDialog({
       <div className="modal-results">
         {matchedNotebooks.length > 0 && (
           <>
-            {mode === "search" && <p className="modal-group">Notebooks</p>}
-            {matchedNotebooks.map((name) => (
+            {mode === "search" && (
+              <p className="modal-group">Notebooks</p>
+            )}
+
+            {matchedNotebooks.map((notebook) => (
               <button
-                key={name}
+                key={notebook._id}
                 type="button"
                 className={`modal-result ${
-                  name === activeNotebook ? "is-active" : ""
+                  notebook._id === activeNotebookId ? "is-active" : ""
                 }`}
-                onClick={() => onOpenNotebook(name)}
+                onClick={() => onOpenNotebook(notebook._id)}
               >
                 <FileText size={16} />
-                <span>{name}</span>
+                <span>{notebook.title}</span>
+                <small>{notebook.domain}</small>
               </button>
             ))}
           </>
@@ -143,6 +170,7 @@ export function SearchDialog({
         {matchedSources.length > 0 && (
           <>
             <p className="modal-group">Sources</p>
+
             {matchedSources.map((source) => (
               <button
                 key={source.id}
@@ -157,7 +185,11 @@ export function SearchDialog({
           </>
         )}
 
-        {empty && <p className="modal-empty">Nothing matches “{query}”.</p>}
+        {empty && (
+          <p className="modal-empty">
+            Nothing matches “{query}”.
+          </p>
+        )}
       </div>
     </Modal>
   );
@@ -179,12 +211,16 @@ export function SettingsDialog({
           <strong>Show source references</strong>
           <small>Display the citation chips under each answer.</small>
         </span>
+
         <input
           type="checkbox"
           role="switch"
           checked={settings.showCitations}
           onChange={(event) =>
-            onChange({ ...settings, showCitations: event.target.checked })
+            onChange({
+              ...settings,
+              showCitations: event.target.checked,
+            })
           }
         />
       </label>
@@ -196,12 +232,16 @@ export function SettingsDialog({
             When off, Enter adds a new line and you send with the button.
           </small>
         </span>
+
         <input
           type="checkbox"
           role="switch"
           checked={settings.enterToSend}
           onChange={(event) =>
-            onChange({ ...settings, enterToSend: event.target.checked })
+            onChange({
+              ...settings,
+              enterToSend: event.target.checked,
+            })
           }
         />
       </label>
@@ -223,10 +263,12 @@ export function ProfileDialog({
           <dt>Name</dt>
           <dd>{user.name}</dd>
         </div>
+
         <div>
           <dt>Email</dt>
           <dd>{user.email}</dd>
         </div>
+
         <div>
           <dt>Account</dt>
           <dd>Personal</dd>
@@ -243,6 +285,7 @@ export function HelpDialog({ onClose }: { onClose: () => void }) {
         Add documents to a notebook, ask questions about them, and open the
         source reference under an answer to see where it came from.
       </p>
+
       <dl className="shortcut-list">
         <div>
           <dt>Search notebooks and sources</dt>
@@ -250,18 +293,21 @@ export function HelpDialog({ onClose }: { onClose: () => void }) {
             <kbd>⌘ K</kbd> or <kbd>Ctrl K</kbd>
           </dd>
         </div>
+
         <div>
           <dt>Send a message</dt>
           <dd>
             <kbd>Enter</kbd>
           </dd>
         </div>
+
         <div>
           <dt>New line in a message</dt>
           <dd>
             <kbd>Shift Enter</kbd>
           </dd>
         </div>
+
         <div>
           <dt>Close a dialog or menu</dt>
           <dd>
@@ -307,14 +353,21 @@ export function PasteDialog({
         </label>
 
         <div className="modal-actions">
-          <button type="button" className="modal-secondary" onClick={onClose}>
+          <button
+            type="button"
+            className="modal-secondary"
+            onClick={onClose}
+          >
             Cancel
           </button>
+
           <button
             type="button"
             className="modal-primary"
             disabled={!text.trim()}
-            onClick={() => onAdd(title.trim() || "Untitled note", text.trim())}
+            onClick={() =>
+              onAdd(title.trim() || "Untitled note", text.trim())
+            }
           >
             Add source
           </button>
@@ -325,9 +378,11 @@ export function PasteDialog({
 }
 
 export function CreateNotebookDialog({
+  defaultDomain,
   onCreate,
   onClose,
 }: {
+  defaultDomain: NotebookDomain;
   onCreate: (data: {
     title: string;
     description: string;
@@ -337,7 +392,7 @@ export function CreateNotebookDialog({
 }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [domain, setDomain] = useState<NotebookDomain>("education");
+  const [domain, setDomain] = useState<NotebookDomain>(defaultDomain);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 

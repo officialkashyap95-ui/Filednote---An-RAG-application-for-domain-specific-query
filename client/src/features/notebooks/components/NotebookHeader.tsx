@@ -1,3 +1,4 @@
+
 import { useEffect, useRef, useState } from "react";
 import {
   Check,
@@ -11,14 +12,20 @@ import {
   Trash2,
 } from "lucide-react";
 
+type NotebookListItem = {
+  _id: string;
+  title: string;
+};
+
 type Props = {
   title: string;
   domain: string;
   sourceCount: number;
   onToggleSources: () => void;
   sourcePanelOpen: boolean;
-  notebooks: string[];
-  onSelectNotebook: (name: string) => void;
+  notebooks: NotebookListItem[];
+  activeNotebookId: string;
+  onSelectNotebook: (notebookId: string) => void;
   onShare: () => void;
   onExport: () => void;
   onClear: () => void;
@@ -31,6 +38,7 @@ export function NotebookHeader({
   onToggleSources,
   sourcePanelOpen,
   notebooks,
+  activeNotebookId,
   onSelectNotebook,
   onShare,
   onExport,
@@ -41,13 +49,18 @@ export function NotebookHeader({
 
   useEffect(() => {
     function onPointerDown(event: PointerEvent) {
-      if (!headerRef.current?.contains(event.target as Node)) setMenu(null);
+      if (!headerRef.current?.contains(event.target as Node)) {
+        setMenu(null);
+      }
     }
+
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") setMenu(null);
     }
+
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKey);
+
     return () => {
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKey);
@@ -75,16 +88,18 @@ export function NotebookHeader({
 
         {menu === "notebooks" && (
           <div className="menu menu--left" role="menu">
-            {notebooks.map((name) => (
+            {notebooks.map((notebook) => (
               <button
-                key={name}
+                key={notebook._id}
                 type="button"
                 role="menuitem"
                 className="menu-item"
-                onClick={() => run(() => onSelectNotebook(name))}
+                onClick={() => run(() => onSelectNotebook(notebook._id))}
               >
-                <span>{name}</span>
-                {name === title && <Check size={15} />}
+                <span>{notebook.title}</span>
+                {notebook._id === activeNotebookId && (
+                  <Check size={15} />
+                )}
               </button>
             ))}
           </div>
@@ -124,6 +139,7 @@ export function NotebookHeader({
                 <Link2 size={15} />
                 <span>Copy link</span>
               </button>
+
               <button
                 type="button"
                 role="menuitem"
@@ -133,6 +149,7 @@ export function NotebookHeader({
                 <Download size={15} />
                 <span>Export conversation</span>
               </button>
+
               <button
                 type="button"
                 role="menuitem"

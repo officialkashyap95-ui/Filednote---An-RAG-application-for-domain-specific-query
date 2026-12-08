@@ -2,6 +2,11 @@
 import { Notebook } from "./notebook.model.js";
 import { Source } from "../sources/source.model.js";
 import { Conversation } from "../conversations/conversation.model.js";
+import { Message } from "../messages/message.model.js";
+import {
+  deleteSource,
+} from "../sources/source.service.js";
+
 import type {
   CreateNotebookInput,
   UpdateNotebookInput,
@@ -55,6 +60,16 @@ export async function updateNotebook(
   ).lean();
 }
 
+/**
+ * Deletes a notebook and all associated data:
+ * 1. Original source files from Backblaze B2.
+ * 2. Source records, chunks and ingestion records.
+ * 3. Conversation messages.
+ * 4. Conversations.
+ * 5. Notebook.
+ *
+ * Source deletion reuses the existing deleteSource service.
+ */
 export async function deleteNotebook(
   userId: string,
   notebookId: string,
@@ -65,24 +80,58 @@ export async function deleteNotebook(
   });
 
   if (!notebook) {
-    return { deleted: false as const, reason: "not_found" as const };
-  }
-
-  const [sourceCount, conversationCount] = await Promise.all([
-    Source.countDocuments({ notebookId: notebook._id, userId }),
-    Conversation.countDocuments({ notebookId: notebook._id, userId }),
-  ]);
-
-  if (sourceCount > 0 || conversationCount > 0) {
     return {
       deleted: false as const,
-      reason: "has_dependencies" as const,
-      sourceCount,
-      conversationCount,
+      reason: "not_found" as const,
     };
   }
 
+  // Get all sources belonging to this notebook.
+  const sources = await Source.find({
+    notebookId: notebook._id,
+    userId,
+  })
+    .select("_id")
+    .lean();
+
+  // Delete each source using the existing cleanup service.
+  // This also removes its file from B2, chunks and ingestion jobs.
+  for (const source of sources) {
+    await deleteSource(userId, source._id.toString());
+  }
+
+  // Find all conversations belonging to this notebook.
+  const conversations = await Conversation.find({
+    notebookId: notebook._id,
+    userId,
+  })
+    .select("_id")
+    .lean();
+
+  const conversationIds = conversations.map(
+    (conversation) => conversation._id,
+  );
+
+  // Remove all messages belonging to those conversations.
+  if (conversationIds.length > 0) {
+    await Message.deleteMany({
+      userId,
+      conversationId: {
+        $in: conversationIds,
+      },
+    });
+  }
+
+  // Remove conversations.
+  await Conversation.deleteMany({
+    notebookId: notebook._id,
+    userId,
+  });
+
+  // Finally, delete the notebook itself.
   await notebook.deleteOne();
 
-  return { deleted: true as const };
+  return {
+    deleted: true as const,
+  };
 }
